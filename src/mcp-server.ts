@@ -1,240 +1,126 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
-import { TargetCaller } from './target-caller.js';
+import { z } from 'zod/v4';
+import type { Identity } from './settings.js';
+import { availableTools } from './tools/index.js';
+import { ToolError } from './tools/tool.js';
+
+export const PROTOCOL_VERSION = '2024-11-05';
+export const SERVER = { name: 'mcp-gateway', version: '1.0.0', iconUrl: '/icon.png' };
+
+const REQUEST = z.object({
+  id: z.union([z.string(), z.number(), z.null()]).optional(),
+  method: z.string(),
+  params: z.object({ name: z.string().optional(), arguments: z.unknown().optional() }).optional(),
+});
 
 /**
- * MCPサーバーインスタンスを生成し、call_apiツールを登録します。
- * @param targetCaller ターゲット呼び出しインスタンス
- * @returns 設定済みのMcpServerインスタンス
+ * 公開用のスキーマを生成します。
  */
-export function createMcpServer(targetCaller: TargetCaller): McpServer {
-  const server = new McpServer({
-    name: 'mcp-gateway',
-    version: '1.0.0',
-  });
+export async function listTools(identity: Identity) {
+  const tools = await availableTools(identity);
 
-  // 外部API実行用 call_api ツールの登録
-  server.tool(
-    'call_api',
-    '事前にSSMパラメーターストアに登録されたターゲット（接続先）に対してHTTPリクエストを発行し、外部への実行や状態変更を行います。未定義の接続先への通信は拒否されます。',
-    {
-      target: z.string().describe('SSMパラメーターストアに登録されたターゲット名'),
-      path: z.string().optional().describe('ターゲットBase URLに対する相対パス（例: /busy/turn?id=101）'),
-      method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).describe('HTTPメソッド'),
-      headers: z.record(z.string()).optional().describe('追加のリクエストヘッダー（キーと値のマップ）'),
-      query: z.record(z.string()).optional().describe('URLクエリーパラメーター（キーと値のマップ）'),
-      body: z.string().optional().describe('リクエストボディ（JSON文字列、テキスト、またはURLエンコード文字列）'),
-      formData: z.record(z.any()).optional().describe('フォームPOST（application/x-www-form-urlencoded）用のキー・値マップ。自動的にURLエンコード形式に変換されます。'),
-    },
-    async (args) => {
-      try {
-        const result = await targetCaller.call({
-          target: args.target,
-          path: args.path,
-          method: args.method,
-          headers: args.headers,
-          query: args.query,
-          body: args.body,
-          formData: args.formData,
-        });
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(result, null, 2),
-            },
-          ],
-        };
-      } catch (error: any) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: `エラーが発生しました: ${error.message}`,
-            },
-          ],
-        };
-      }
-    }
-  );
-
-  return server;
+  return {
+    tools: tools.map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema: z.toJSONSchema(inputSchema, { io: 'input', target: 'draft-7' }),
+    })),
+  };
 }
 
 /**
- * JSON-RPCリクエストをMCPサーバーで処理し、レスポンスオブジェクトを返します。
- * @param server McpServerインスタンス
- * @param targetCaller ターゲット呼び出しインスタンス
- * @param request JSON-RPCリクエストオブジェクト
- * @returns JSON-RPCレスポンスオブジェクト
+ * 許可されたツールの実行と監査を行います。
  */
-export async function handleMcpRequest(server: McpServer, targetCaller: TargetCaller, request: any): Promise<any> {
-  const id = request.id ?? null;
-  const method = request.method;
-  const params = request.params || {};
+export async function callTool(
+  identity: Identity,
+  requestId: string,
+  name: string,
+  input: unknown,
+  auditLog = console.log,
+) {
+  // 実行権限の確認
+  const start = Date.now();
+  const [tool] = await availableTools(identity, name);
 
-  // 初期化リクエストの処理
-  if (method === 'initialize') {
-    return {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        protocolVersion: '2024-11-05',
-        capabilities: {
-          tools: {},
-        },
-        serverInfo: {
-          name: 'mcp-gateway',
-          version: '1.0.0',
-          iconUrl: '/icon.png',
-        },
-      },
-    };
-  }
-
-  // 初期化通知・pingの処理
-  if (method === 'notifications/initialized' || method === 'ping') {
-    return {
-      jsonrpc: '2.0',
-      id,
-      result: {},
-    };
-  }
-
-  // ツール一覧取得リクエストの処理 (SSMパラメータからターゲット一覧を動的解決)
-  if (method === 'tools/list') {
-    let targetNames: string[] = [];
-    try {
-      targetNames = await targetCaller.getTargetNames();
-    } catch {
-      // 取得失敗時は空配列のまま処理を継続
+  // ツールの実行と監査
+  let result = 'denied';
+  try {
+    if (!tool) {
+      throw new ToolError('利用できないツールです。', true);
     }
 
-    const targetDescription = targetNames.length > 0
-      ? `SSMパラメーターストアに登録されたターゲット名（利用可能: ${targetNames.join(', ')}）`
-      : 'SSMパラメーターストアに登録されたターゲット名';
+    const data = await tool.execute(input);
+    result = 'success';
+    return { content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
+  } catch (error) {
+    if (error instanceof ToolError && error.invalidInput) {
+      throw error;
+    }
 
-    const registeredTools = (server as any)._registeredTools || {};
-    const tools = Object.entries(registeredTools).map(([name, toolDef]: [string, any]) => {
-      // zod スキーマから標準 JSON Schema を生成
-      const zodSchema = toolDef.inputSchema;
-      const shape = typeof zodSchema?.shape === 'object' ? zodSchema.shape : (typeof zodSchema?._def?.shape === 'function' ? zodSchema._def.shape() : {});
-      const properties: Record<string, any> = {};
-      const required: string[] = [];
+    result = 'error';
+    const text = error instanceof ToolError ? error.message : '接続先の呼び出しに失敗しました。';
+    return { isError: true, content: [{ type: 'text' as const, text }] };
+  } finally {
+    const audit = {
+      requestId,
+      userId: identity.sub,
+      tool: tool?.name ?? null,
+      result,
+      durationMs: Date.now() - start,
+    };
+    auditLog(audit);
+  }
+}
 
-      for (const [key, value] of Object.entries(shape)) {
-        const zodType = value as any;
-        let description = zodType._def?.description || zodType.description || '';
-        let type = 'string';
-        let enumValues: string[] | undefined = undefined;
+/**
+ * HTTPで受け取ったJSON-RPCリクエストを処理します。
+ */
+export async function handleMcpRequest(identity: Identity, requestId: string, body: unknown) {
+  // JSON-RPCの形式とリクエストID
+  const request = REQUEST.safeParse(body);
+  const envelope = { jsonrpc: '2.0', id: request.data?.id ?? null };
+  if (!request.success) {
+    return { ...envelope, error: { code: -32600, message: 'Invalid Request' } };
+  }
 
-        let innerType = zodType;
-        let isOptional = false;
+  // メソッドごとの応答
+  const { method, params } = request.data;
+  switch (method) {
+    case 'initialize':
+      return {
+        ...envelope,
+        result: {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: { tools: {} },
+          serverInfo: SERVER,
+        },
+      };
 
-        if (innerType._def?.typeName === 'ZodOptional') {
-          isOptional = true;
-          innerType = innerType._def.innerType;
+    case 'ping':
+    case 'notifications/initialized':
+      return { ...envelope, result: {} };
+
+    case 'tools/list':
+    case 'tools/call':
+      try {
+        const { name = '', arguments: input = {} } = params ?? {};
+        const result =
+          method === 'tools/list'
+            ? await listTools(identity)
+            : await callTool(identity, requestId, name, input);
+
+        return { ...envelope, result };
+      } catch (error) {
+        if (error instanceof ToolError) {
+          return {
+            ...envelope,
+            error: { code: -32602, message: '利用できないツールまたは不正な入力です。' },
+          };
         }
 
-        if (innerType._def?.typeName === 'ZodEnum') {
-          type = 'string';
-          enumValues = innerType._def.values;
-        } else if (innerType._def?.typeName === 'ZodRecord') {
-          type = 'object';
-        } else if (innerType._def?.typeName === 'ZodString') {
-          type = 'string';
-        }
-
-        // target プロパティの場合は動的 enum と説明文を適用
-        if (key === 'target') {
-          description = targetDescription;
-          if (targetNames.length > 0) {
-            enumValues = targetNames;
-          }
-        }
-
-        properties[key] = {
-          type,
-          description,
-          ...(enumValues ? { enum: enumValues } : {}),
-        };
-
-        if (!isOptional && typeof zodType.isOptional === 'function' && !zodType.isOptional()) {
-          required.push(key);
-        }
+        return { ...envelope, error: { code: -32603, message: 'Internal error' } };
       }
 
-      return {
-        name,
-        description: toolDef.description,
-        inputSchema: {
-          type: 'object',
-          properties,
-          required,
-        },
-      };
-    });
-
-    return {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        tools,
-      },
-    };
+    default:
+      return { ...envelope, error: { code: -32601, message: 'Method not found' } };
   }
-
-  // ツール実行リクエストの処理
-  if (method === 'tools/call') {
-    const toolName = params.name;
-    const toolArgs = params.arguments || {};
-    const registeredTools = (server as any)._registeredTools || {};
-    const toolDef = registeredTools[toolName];
-
-    if (!toolDef) {
-      return {
-        jsonrpc: '2.0',
-        id,
-        error: {
-          code: -32601,
-          message: `未定義のツールです: ${toolName}`,
-        },
-      };
-    }
-
-    try {
-      const handlerResult = await toolDef.handler(toolArgs);
-      return {
-        jsonrpc: '2.0',
-        id,
-        result: handlerResult,
-      };
-    } catch (error: any) {
-      return {
-        jsonrpc: '2.0',
-        id,
-        result: {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: `ツールの実行中にエラーが発生しました: ${error.message}`,
-            },
-          ],
-        },
-      };
-    }
-  }
-
-  // 未対応メソッドのエラー返却
-  return {
-    jsonrpc: '2.0',
-    id,
-    error: {
-      code: -32601,
-      message: `未対応のMCPメソッドです: ${method}`,
-    },
-  };
 }

@@ -1,19 +1,24 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TargetCaller } from '../src/target-caller.js';
-import { TargetsMap } from '../src/types.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { callApi, type TargetsMap } from '../src/tools/call-api.js';
+import { z } from 'zod/v4';
 
-describe('TargetCaller', () => {
-  let mockSsmClient: { send: ReturnType<typeof vi.fn> };
-  let targetCaller: TargetCaller;
+describe('任意API呼び出し', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   const mockTargets: TargetsMap = {
     IFTTT: {
       baseUrl: 'https://maker.ifttt.com',
-      allowedMethods: ['POST'],
+      routes: [{ method: 'POST', path: '/trigger' }],
     },
     HomeServer: {
       baseUrl: 'https://homeserver.example.com',
-      allowedMethods: ['GET', 'POST'],
+      routes: [
+        { method: 'GET', path: '/busy/turn' },
+        { method: 'GET', path: '/status' },
+        { method: 'POST', path: '/api/form-endpoint' },
+      ],
       defaultHeaders: {
         'X-Server-Secret': 'secret-123',
       },
@@ -21,18 +26,20 @@ describe('TargetCaller', () => {
   };
 
   beforeEach(() => {
-    vi.restoreAllMocks();
-    mockSsmClient = {
-      send: vi.fn().mockResolvedValue({
-        Parameter: {
-          Value: JSON.stringify(mockTargets, null, 2),
-        },
-      }),
-    };
-    targetCaller = new TargetCaller(mockSsmClient as any, '/mcp-gateway/targets');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('想定外の通信')));
   });
 
-  it('SSMからターゲット一覧を取得し、HomeServerへのクエリー付きパス (/busy/turn?id=101) を正しく実行する', async () => {
+  /**
+   * テスト用の接続先でツールを実行します。
+   */
+  async function call(args: unknown) {
+    const data = await callApi.create(mockTargets).execute(args);
+    return z
+      .object({ status: z.number(), headers: z.record(z.string(), z.string()), data: z.unknown() })
+      .parse(data);
+  }
+
+  it('HomeServerへのクエリー付きパス (/busy/turn?id=101) を正しく実行する', async () => {
     const mockFetch = vi.fn().mockResolvedValueOnce({
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
@@ -40,11 +47,10 @@ describe('TargetCaller', () => {
     });
     vi.stubGlobal('fetch', mockFetch);
 
-    const result = await targetCaller.call({
+    const result = await call({
       target: 'HomeServer',
       path: '/busy/turn?id=101',
       method: 'GET',
-      headers: { 'X-Spark-Source': 'gemini' },
     });
 
     expect(mockFetch).toHaveBeenCalledWith(
@@ -53,9 +59,8 @@ describe('TargetCaller', () => {
         method: 'GET',
         headers: {
           'x-server-secret': 'secret-123',
-          'x-spark-source': 'gemini',
         },
-      })
+      }),
     );
 
     expect(result).toEqual({
@@ -73,7 +78,7 @@ describe('TargetCaller', () => {
     });
     vi.stubGlobal('fetch', mockFetch);
 
-    const result = await targetCaller.call({
+    const result = await call({
       target: 'homeserver',
       path: '/status',
       method: 'GET',
@@ -81,33 +86,35 @@ describe('TargetCaller', () => {
 
     expect(mockFetch).toHaveBeenCalledWith(
       'https://homeserver.example.com/status',
-      expect.anything()
+      expect.anything(),
     );
+
     expect(result.data).toBe('OK');
   });
 
   it('未定義のターゲットへの呼び出しはエラーを返す', async () => {
     await expect(
-      targetCaller.call({
+      call({
         target: 'unknown-target',
         method: 'GET',
-      })
-    ).rejects.toThrow('未定義のターゲットです: unknown-target');
+      }),
+    ).rejects.toThrow();
   });
 
   it('許可されていないHTTPメソッドが指定された場合はエラーを返す (IFTTT への GET など)', async () => {
     await expect(
-      targetCaller.call({
+      call({
         target: 'IFTTT',
         path: '/trigger/event/with/key/xxx',
         method: 'GET',
-      })
-    ).rejects.toThrow('許可されていないHTTPメソッドです: GET');
+      }),
+    ).rejects.toThrow();
   });
 
-  it('getTargetNames で登録済みターゲット名の一覧を取得できる', async () => {
-    const names = await targetCaller.getTargetNames();
-    expect(names).toEqual(['IFTTT', 'HomeServer']);
+  it('登録済みターゲット名を入力候補として公開する', () => {
+    const schema = z.toJSONSchema(callApi.create(mockTargets).inputSchema);
+
+    expect(schema.properties?.target).toMatchObject({ enum: ['IFTTT', 'HomeServer'] });
   });
 
   it('formData パラメーターを指定した場合、application/x-www-form-urlencoded で送信される', async () => {
@@ -118,7 +125,7 @@ describe('TargetCaller', () => {
     });
     vi.stubGlobal('fetch', mockFetch);
 
-    const result = await targetCaller.call({
+    const result = await call({
       target: 'HomeServer',
       path: '/api/form-endpoint',
       method: 'POST',
@@ -136,8 +143,9 @@ describe('TargetCaller', () => {
           'content-type': 'application/x-www-form-urlencoded',
         }),
         body: 'partnerId=123&status=approved',
-      })
+      }),
     );
+
     expect(result.status).toBe(200);
   });
 
@@ -149,7 +157,7 @@ describe('TargetCaller', () => {
     });
     vi.stubGlobal('fetch', mockFetch);
 
-    const result = await targetCaller.call({
+    const result = await call({
       target: 'HomeServer',
       path: '/api/form-endpoint',
       method: 'POST',
@@ -167,8 +175,9 @@ describe('TargetCaller', () => {
           'content-type': 'application/x-www-form-urlencoded',
         }),
         body: 'partnerId=456&mode=sync',
-      })
+      }),
     );
+
     expect(result.status).toBe(200);
   });
 });

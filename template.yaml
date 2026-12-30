@@ -1,25 +1,25 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: MCP Gateway on AWS for Gemini Spark
+Description: MCP Gateway on AWS for AI agents
 
 Parameters:
   UserPoolId:
     Type: String
-    Description: Existing Cognito User Pool ID (e.g. ap-northeast-1_xxxxxxxxx)
   UserPoolDomain:
     Type: String
-    Description: Existing Cognito User Pool Domain (e.g. myprivate-auth-123456789012.auth.ap-northeast-1.amazoncognito.com)
   TargetsParameterName:
     Type: String
-    Default: /mcp-gateway/targets
-    Description: SSM Parameter Store name containing target destinations
-  ClientCallbackUrl:
+    AllowedPattern: '/[a-zA-Z0-9_./-]+'
+  PermissionsParameterName:
     Type: String
-    Description: OAuth 2.0 Callback URL for the Cognito App Client (e.g. Gemini Spark Redirect URI)
+    AllowedPattern: '/[a-zA-Z0-9_./-]+'
+  ShoppingParameterName:
+    Type: String
+    AllowedPattern: '/[a-zA-Z0-9_./-]+'
+  GeminiCallbackUrl:
+    Type: String
   ChatGptCallbackUrl:
     Type: String
-    Default: 'https://chatgpt.com/connector/oauth/3dzkaNbiRyuI'
-    Description: OAuth 2.0 Callback URL for the ChatGPT Cognito App Client
   DomainName:
     Type: String
     Description: Custom domain name for the MCP Gateway (e.g. mcp.example.com)
@@ -56,7 +56,7 @@ Resources:
     Type: AWS::Cognito::UserPoolClient
     DependsOn: CognitoUserPoolResourceServer
     Properties:
-      ClientName: gemini-spark
+      ClientName: gemini-mcp
       UserPoolId: !Ref UserPoolId
       GenerateSecret: true
       AllowedOAuthFlowsUserPoolClient: true
@@ -68,7 +68,7 @@ Resources:
         - profile
         - !Sub 'https://${DomainName}/mcp.access'
       CallbackURLs:
-        - !Ref ClientCallbackUrl
+        - !Ref GeminiCallbackUrl
       SupportedIdentityProviders:
         - COGNITO
 
@@ -141,13 +141,17 @@ Resources:
           COGNITO_DOMAIN: !Ref UserPoolDomain
           CUSTOM_DOMAIN: !Ref DomainName
           TARGETS_PARAMETER_NAME: !Ref TargetsParameterName
+          PERMISSIONS_PARAMETER_NAME: !Ref PermissionsParameterName
+          SHOPPING_PARAMETER_NAME: !Ref ShoppingParameterName
       Policies:
         - Statement:
             - Effect: Allow
               Action:
                 - ssm:GetParameter
-                - ssm:GetParameters
-              Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TargetsParameterName}*'
+              Resource:
+                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TargetsParameterName}'
+                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${PermissionsParameterName}'
+                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ShoppingParameterName}'
       Events:
         # ルートエンドポイント (Public: プローブ・ヘルスチェック用)
         RootRoute:
@@ -155,7 +159,7 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /
-            Method: ANY
+            Method: GET
             Auth:
               Authorizer: NONE
         # MCP 認証保護エンドポイント (DefaultAuthorizerが適用される)
@@ -164,7 +168,7 @@ Resources:
           Properties:
             ApiId: !Ref HttpApi
             Path: /mcp
-            Method: ANY
+            Method: POST
         # CORS プリフライト用 (Public)
         McpOptionsRoute:
           Type: HttpApi
@@ -253,7 +257,7 @@ Outputs:
     Value: !Ref UserPoolId
 
   GeminiClientId:
-    Description: Cognito App Client ID (Gemini Spark)
+    Description: Cognito App Client ID (Gemini)
     Value: !Ref CognitoUserPoolClientGemini
 
   ChatGptClientId:

@@ -1,209 +1,83 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { handler } from '../src/index.js';
-import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 
-describe('Lambda Handler', () => {
-  it('OPTIONS リクエストに対して 200 OK と CORS ヘッダーを返す', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'OPTIONS',
-          path: '/mcp',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/mcp',
-      headers: {
-        origin: 'https://gemini.google.com',
-      },
-    };
+afterEach(() => vi.unstubAllEnvs());
 
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    expect(response.headers['access-control-allow-origin']).toBe('*');
-    expect(response.headers['access-control-allow-methods']).toContain('POST');
+/**
+ * 初期化要求を含むHTTPイベントを送信します。
+ */
+function request(method: string, rawPath: string, claims?: Record<string, string>) {
+  return handler({
+    rawPath,
+    headers: { authorization: 'Bearer dummy' },
+    requestContext: { http: { method }, authorizer: { jwt: { claims } } },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+  } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer);
+}
+
+it('プリフライトでPOSTを許可する', async () => {
+  const response = await request('OPTIONS', '/mcp');
+
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['access-control-allow-origin']).toBe('*');
+  expect(response.headers['access-control-allow-methods']).toContain('POST');
+});
+
+it.each(['/icon.png', '/favicon.ico'])('%s でPNG画像を返す', async (path) => {
+  expect(await request('GET', path)).toMatchObject({
+    statusCode: 200,
+    headers: { 'content-type': 'image/png' },
+    isBase64Encoded: true,
+    body: expect.any(String),
+  });
+});
+
+it('認可サーバーの情報に外部設定を反映する', async () => {
+  vi.stubEnv('COGNITO_USER_POOL_ID', 'pool');
+  vi.stubEnv('AWS_REGION', 'ap-northeast-1');
+  vi.stubEnv('COGNITO_DOMAIN', 'login.example');
+  vi.stubEnv('CUSTOM_DOMAIN', 'agent.example');
+  const response = await request('GET', '/.well-known/oauth-authorization-server');
+
+  expect(response.statusCode).toBe(200);
+  expect(JSON.parse(response.body)).toMatchObject({
+    issuer: 'https://agent.example',
+    token_endpoint: 'https://login.example/oauth2/token',
+  });
+});
+
+it('認証済みのPOST /mcp で初期化する', async () => {
+  const response = await request('POST', '/mcp', {
+    sub: 'user',
+    client_id: 'client',
+    token_use: 'access',
   });
 
-  it('GET /icon.png リクエストに対して 200 OK と image/png ヘッダー、Base64画像を返す', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'GET',
-          path: '/icon.png',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/icon.png',
-      headers: {},
-    };
+  expect(response.statusCode).toBe(200);
+  expect(JSON.parse(response.body)).toMatchObject({
+    jsonrpc: '2.0',
+    id: 1,
+    result: { serverInfo: { name: 'mcp-gateway' } },
+  });
+});
 
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    expect(response.headers['content-type']).toBe('image/png');
-    expect(response.isBase64Encoded).toBe(true);
-    expect(response.body).toBeDefined();
+it('GET / で稼働状況を返す', async () => {
+  const response = await request('GET', '/');
+
+  expect(response).toMatchObject({
+    statusCode: 200,
+    headers: { 'content-type': 'application/json' },
   });
 
-  it('GET /.well-known/oauth-authorization-server に対して 200 OK を返す', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'GET',
-          path: '/.well-known/oauth-authorization-server',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/.well-known/oauth-authorization-server',
-      headers: {},
-    };
+  expect(JSON.parse(response.body).status).toBe('ok');
+});
 
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    const body = JSON.parse(response.body);
-    expect(body).toHaveProperty('issuer');
-    expect(body).toHaveProperty('token_endpoint');
-  });
-
-  it('POST /mcp に対して MCP JSON-RPC リクエストを正常に処理する', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'POST',
-          path: '/mcp',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/mcp',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {},
-      }),
-    };
-
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    const body = JSON.parse(response.body);
-    expect(body.jsonrpc).toBe('2.0');
-    expect(body.result.serverInfo.name).toBe('mcp-gateway');
-  });
-
-  it('GET / リクエストに対して 200 OK とステータス情報を含む JSON を返す', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'GET',
-          path: '/',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/',
-      headers: {},
-    };
-
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    expect(response.headers['content-type']).toContain('application/json');
-    const body = JSON.parse(response.body);
-    expect(body).toHaveProperty('status');
-    expect(body.status).toBe('ok');
-  });
-
-  it('POST / に対して MCP JSON-RPC 初期化リクエストを正常に処理する', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'POST',
-          path: '/',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {},
-      }),
-    };
-
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    const body = JSON.parse(response.body);
-    expect(body.jsonrpc).toBe('2.0');
-    expect(body.id).toBe(1);
-    expect(body.result.serverInfo.name).toBe('mcp-gateway');
-  });
-
-  it('POST / に空のボディが送られた場合、200 OK で JSON-RPC 2.0 に準拠したレスポンスを返す', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'POST',
-          path: '/',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: '',
-    };
-
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    const body = JSON.parse(response.body);
-    expect(body.jsonrpc).toBe('2.0');
-  });
-
-  it('POST / にプローブ用リクエスト（ping）が送られた場合、200 OK で JSON-RPC 2.0 に準拠したレスポンスを返す', async () => {
-    const event: Partial<APIGatewayProxyEventV2> = {
-      requestContext: {
-        http: {
-          method: 'POST',
-          path: '/',
-          protocol: 'HTTP/1.1',
-          sourceIp: '127.0.0.1',
-          userAgent: 'test',
-        },
-      } as any,
-      rawPath: '/',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 'probe-1',
-        method: 'ping',
-      }),
-    };
-
-    const response: any = await handler(event as any);
-    expect(response.statusCode).toBe(200);
-    const body = JSON.parse(response.body);
-    expect(body.jsonrpc).toBe('2.0');
-    expect(body.id).toBe('probe-1');
-  });
+it.each([
+  ['POST', '/', 404],
+  ['GET', '/mcp', 404],
+  ['POST', '/mcp/', 404],
+  ['POST', '/mcp', 401],
+] as const)('%s %s では認証なしに初期化できない', async (method, path, status) => {
+  expect((await request(method, path)).statusCode).toBe(status);
 });

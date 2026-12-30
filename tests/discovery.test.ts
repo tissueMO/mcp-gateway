@@ -11,8 +11,9 @@ describe('DiscoveryHandler', () => {
 
   it('GET /.well-known/oauth-authorization-server で認可サーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/.well-known/oauth-authorization-server', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.issuer).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.token_endpoint).toBe(`https://${env.COGNITO_DOMAIN}/oauth2/token`);
     expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
@@ -20,15 +21,17 @@ describe('DiscoveryHandler', () => {
 
   it('GET /.well-known/oauth-authorization-server で code_challenge_methods_supported に S256 を設定した認可サーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/.well-known/oauth-authorization-server', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.code_challenge_methods_supported).toEqual(['S256']);
   });
 
   it('GET /.well-known/openid-configuration で認可サーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/.well-known/openid-configuration', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.issuer).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.code_challenge_methods_supported).toEqual(['S256']);
     expect(body.token_endpoint).toBe(`https://${env.COGNITO_DOMAIN}/oauth2/token`);
@@ -37,8 +40,9 @@ describe('DiscoveryHandler', () => {
 
   it('GET /.well-known/oauth-protected-resource でリソースサーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/.well-known/oauth-protected-resource', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.resource).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.authorization_servers).toEqual([`https://${env.CUSTOM_DOMAIN}`]);
     expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
@@ -46,8 +50,9 @@ describe('DiscoveryHandler', () => {
 
   it('GET /.well-known/oauth-protected-resource/mcp で /mcp のリソースサーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/.well-known/oauth-protected-resource/mcp', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.resource).toBe(`https://${env.CUSTOM_DOMAIN}/mcp`);
     expect(body.authorization_servers).toEqual([`https://${env.CUSTOM_DOMAIN}`]);
     expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
@@ -55,23 +60,26 @@ describe('DiscoveryHandler', () => {
 
   it('GET /mcp/.well-known/oauth-protected-resource でリソースサーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/mcp/.well-known/oauth-protected-resource', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.authorization_servers).toEqual([`https://${env.CUSTOM_DOMAIN}`]);
   });
 
   it('GET /mcp/.well-known/oauth-authorization-server で認可サーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/mcp/.well-known/oauth-authorization-server', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.issuer).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.code_challenge_methods_supported).toEqual(['S256']);
   });
 
   it('GET /mcp/.well-known/openid-configuration で認可サーバーメタデータを返す', () => {
     const result = handleDiscoveryRequest('/mcp/.well-known/openid-configuration', env);
-    expect(result.statusCode).toBe(200);
     const body = JSON.parse(result.body);
+
+    expect(result.statusCode).toBe(200);
     expect(body.issuer).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.code_challenge_methods_supported).toEqual(['S256']);
   });
@@ -85,6 +93,7 @@ describe('DiscoveryHandler', () => {
     '/mcp/.well-known/oauth-protected-resource',
   ])('GET %s で CORS ヘッダーを返す', (path) => {
     const result = handleDiscoveryRequest(path, env);
+
     expect(result.headers['access-control-allow-origin']).toBe('*');
     const allowMethods = result.headers['access-control-allow-methods'];
     expect(allowMethods).toBeDefined();
@@ -96,7 +105,7 @@ describe('DiscoveryHandler', () => {
 
   it('未定義の Discovery パスには 404 を返す', () => {
     const result = handleDiscoveryRequest('/.well-known/unknown', env);
+
     expect(result.statusCode).toBe(404);
   });
 });
-

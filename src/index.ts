@@ -1,145 +1,90 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
-import { TargetCaller } from './target-caller.js';
-import { createMcpServer, handleMcpRequest } from './mcp-server.js';
+import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { z } from 'zod/v4';
 import { handleDiscoveryRequest } from './discovery-handler.js';
-import { AppEnvironment } from './types.js';
+import { CORS_HEADERS, json } from './http.js';
 import { ICON_PNG_BASE64 } from './icon-data.js';
+import { handleMcpRequest, PROTOCOL_VERSION, SERVER } from './mcp-server.js';
 
-// シングルトンインスタンスの初期化
-const targetCaller = new TargetCaller(undefined, process.env.TARGETS_PARAMETER_NAME || '/mcp-gateway/targets');
-const mcpServer = createMcpServer(targetCaller);
-
-/**
- * CORSヘッダー定義。
- */
-const CORS_HEADERS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, mcp-session-id',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-};
+const ACCESS_TOKEN = z.object({
+  token_use: z.literal('access'),
+  sub: z.string().min(1),
+  client_id: z.string().min(1),
+});
 
 /**
- * API Gateway HTTP API からのリクエストを処理する Lambda エントリーポイントです。
- * @param event API Gateway Proxy Event v2
- * @returns HTTP レスポンスオブジェクト
+ * HTTPリクエストを公開情報と認証が必要なMCP処理に振り分けます。
  */
-export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
-  const method = event.requestContext?.http?.method?.toUpperCase() || 'GET';
-  const path = event.rawPath || '/';
+export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
+  // HTTPメソッドと公開範囲の判定
+  const method = event.requestContext.http.method;
+  const path = event.rawPath;
 
-  console.log(`[HTTP REQ] ${method} ${path} User-Agent="${event.headers?.['user-agent'] || ''}"`);
-
-  let response: APIGatewayProxyResultV2;
-
-  // CORSプリフライトリクエストの処理
   if (method === 'OPTIONS') {
-    response = {
-      statusCode: 200,
-      headers: CORS_HEADERS,
-      body: '',
-    };
-  } else if (path === '/icon.png' || path === '/favicon.ico' || path === '/assets/icon.png') {
-    // アイコン画像の配信
-    response = {
+    return { statusCode: 200, headers: CORS_HEADERS, body: '' };
+  }
+
+  if (method === 'GET') {
+    return publicResource(path);
+  }
+
+  if (method === 'POST' && path === '/mcp') {
+    return mcp(event);
+  }
+
+  return json({ error: 'Not Found' }, 404);
+}
+
+/**
+ * 稼働状況、アイコン、認証情報の取得先を公開します。
+ */
+function publicResource(path: string) {
+  if (path === '/') {
+    return json({
+      status: 'ok',
+      name: SERVER.name,
+      version: SERVER.version,
+      protocol: 'mcp',
+      endpoints: { mcp: '/mcp', discovery: '/.well-known/oauth-authorization-server' },
+    });
+  }
+
+  if (path === SERVER.iconUrl || path === '/favicon.ico') {
+    return {
       statusCode: 200,
       headers: {
+        ...CORS_HEADERS,
         'content-type': 'image/png',
         'cache-control': 'public, max-age=86400',
-        ...CORS_HEADERS,
       },
       isBase64Encoded: true,
       body: ICON_PNG_BASE64,
     };
-  } else if (path.startsWith('/.well-known/') || path.startsWith('/mcp/.well-known/')) {
-    // OAuth / MCP Discovery エンドポイントのルーティング
-    const env: AppEnvironment = {
-      COGNITO_USER_POOL_ID: process.env.COGNITO_USER_POOL_ID,
-      COGNITO_DOMAIN: process.env.COGNITO_DOMAIN,
-      AWS_REGION: process.env.AWS_REGION || 'ap-northeast-1',
-      CUSTOM_DOMAIN: process.env.CUSTOM_DOMAIN || (event.headers && (event.headers['host'] || event.headers['Host'])) || 'mcp.example.com',
-    };
-    response = handleDiscoveryRequest(path, env);
-  } else if ((path === '/' || path === '') && method === 'GET') {
-    // ルートパスへの GET リクエスト (ヘルスチェック・ステータス情報)
-    response = {
-      statusCode: 200,
-      headers: {
-        'content-type': 'application/json',
-        ...CORS_HEADERS,
-      },
-      body: JSON.stringify({
-        status: 'ok',
-        name: 'mcp-gateway',
-        version: '1.0.0',
-        protocol: 'mcp',
-        endpoints: {
-          mcp: '/mcp',
-          discovery: '/.well-known/oauth-authorization-server',
-        },
-      }),
-    };
-  } else if (path === '/mcp' || path === '/mcp/' || path === '/' || path === '') {
-    // MCP エンドポイントのルーティング
-    try {
-      let body: any = {};
-      if (event.body) {
-        const rawBody = event.isBase64Encoded
-          ? Buffer.from(event.body, 'base64').toString('utf-8')
-          : event.body;
-        if (rawBody.trim()) {
-          body = JSON.parse(rawBody);
-        }
-      }
-
-      // 運用ログ: MCP メソッドの記録
-      if (body.method) {
-        const detail = body.method === 'tools/call'
-          ? ` (tool: ${body.params?.name}, target: ${body.params?.arguments?.target}, path: ${body.params?.arguments?.path || '/'})`
-          : '';
-        console.log(`[MCP] method=${body.method}${detail}`);
-      }
-
-      const mcpResponse = await handleMcpRequest(mcpServer, targetCaller, body);
-      response = {
-        statusCode: 200,
-        headers: {
-          'content-type': 'application/json',
-          'mcp-protocol-version': '2024-11-05',
-          ...CORS_HEADERS,
-        },
-        body: JSON.stringify(mcpResponse),
-      };
-    } catch (error: any) {
-      console.error(`[ERROR] MCP request parsing error: ${error.message}`);
-      response = {
-        statusCode: 400,
-        headers: {
-          'content-type': 'application/json',
-          ...CORS_HEADERS,
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: null,
-          error: {
-            code: -32700,
-            message: `リクエストの解析に失敗しました: ${error.message}`,
-          },
-        }),
-      };
-    }
-  } else {
-    // 未定義ルートのエラー返却
-    console.warn(`[WARN] Not Found: ${method} ${path}`);
-    response = {
-      statusCode: 404,
-      headers: {
-        'content-type': 'application/json',
-        ...CORS_HEADERS,
-      },
-      body: JSON.stringify({ error: 'Not Found', path }),
-    };
   }
 
-  console.log(`[HTTP RES] ${method} ${path} -> ${response.statusCode}`);
-  return response;
+  return handleDiscoveryRequest(path, process.env);
+}
+
+/**
+ * API Gateway が検証した利用者の権限でMCPリクエストを処理します。
+ */
+async function mcp(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
+  // アクセストークンの確認
+  const claims = ACCESS_TOKEN.safeParse(event.requestContext.authorizer?.jwt?.claims);
+  if (!claims.success) {
+    return json({ error: 'Unauthorized' }, 401);
+  }
+
+  // JSON-RPC本文の復元
+  let body: unknown;
+  try {
+    const raw = event.body ?? '';
+    body = JSON.parse(event.isBase64Encoded ? Buffer.from(raw, 'base64').toString() : raw);
+  } catch {
+    return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+  }
+
+  // 利用者と委任先の識別
+  const identity = { sub: claims.data.sub, clientId: claims.data.client_id };
+  const reply = await handleMcpRequest(identity, event.requestContext.requestId, body);
+  return json(reply, 200, { 'mcp-protocol-version': PROTOCOL_VERSION });
 }
