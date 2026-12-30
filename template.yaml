@@ -95,10 +95,20 @@ Resources:
   # =================================================================
   # API Gateway HTTP API ("MCP Gateway")
   # =================================================================
+  HttpApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/apigateway/mcp-gateway-access-logs
+      RetentionInDays: 30
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       Name: "MCP Gateway"
+      DisableExecuteApiEndpoint: true
+      AccessLogSettings:
+        DestinationArn: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${HttpApiAccessLogGroup}'
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","requestTime":"$context.requestTime","httpMethod":"$context.httpMethod","routeKey":"$context.routeKey","status":"$context.status","authorizerError":"$context.authorizer.error","errorMessage":"$context.error.message"}'
       CorsConfiguration:
         AllowMethods:
           - GET
