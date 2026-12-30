@@ -41,7 +41,8 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 
 ### 任意API呼び出し（`call_api`）
 
-登録した接続先のうち、HTTP メソッドと相対パスの組が許可されている API を呼び出します。
+登録した接続先ごとに、許可する HTTP メソッドと相対パスの組を `routes` で指定します。
+`"routes": "*"` を指定した接続先では、外部スキルが下表のメソッドと相対パスを選べます。
 パスはクエリーを除いて完全一致で照合します。
 リダイレクトには従いません。
 
@@ -51,7 +52,7 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 | `method`（必須） | `GET`、`POST`、`PUT`、`PATCH`、`DELETE` のいずれか |
 | `path` | ベース URL からの相対パス（省略時は `/`） |
 | `query` | 追加のクエリーパラメーター（キーと値は文字列） |
-| `headers` | 接続先の固定ヘッダーに含まれない `Accept` と `Content-Type` |
+| `headers` | 固定値と重複しない `Accept`、`Content-Type`、明示的に許可された `Authorization` |
 | `body` | リクエスト本文の文字列 |
 | `formData` | フォームのキーと値（URL エンコードして送信） |
 
@@ -120,6 +121,10 @@ AI エージェントはクエリーと本文を指定でき、呼び出しに�
 ```
 
 この例では `{"target":"home","method":"GET","path":"/status"}` で稼働状況を取得できます。
+
+外部スキルから Bearer トークンを受け取る接続先に限り、接続設定に `"allowedHeaders": ["authorization"]` を追加します。
+認証情報は指定したホストだけに送信し、リダイレクト先には転送しません。
+`"routes": "*"` は DELETE も許可するため、接続先に渡す認証情報の権限を確認してください。
 
 #### 買い物リストの専用トークン（`SHOPPING_PARAMETER_NAME`）
 

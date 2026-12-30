@@ -15,10 +15,13 @@ const INPUT = z.strictObject({
   formData: z.record(z.string(), z.unknown()).optional(),
 });
 
+const ROUTE = z.strictObject({ method: METHOD, path: z.string().startsWith('/') });
+
 const TARGET = z.object({
   baseUrl: BASE_URL,
   defaultHeaders: STRINGS.optional(),
-  routes: z.array(z.strictObject({ method: METHOD, path: z.string().startsWith('/') })).min(1),
+  allowedHeaders: z.array(z.literal('authorization')).optional(),
+  routes: z.union([z.literal('*'), z.array(ROUTE).min(1)]),
 });
 
 type Target = z.infer<typeof TARGET>;
@@ -69,10 +72,14 @@ async function call(targets: TargetsMap, args: Args) {
 
   // 接続先の固定ヘッダーを優先
   const headers = Object.fromEntries(new Headers(config.defaultHeaders));
+  const allowedHeaders = new Set(['accept', 'content-type', ...(config.allowedHeaders ?? [])]);
   for (const [name, value] of Object.entries(args.headers ?? {})) {
     const header = name.toLowerCase();
-    if (!['accept', 'content-type'].includes(header) || Object.hasOwn(headers, header)) {
+    if (!allowedHeaders.has(header) || Object.hasOwn(headers, header)) {
       throw new ToolError('許可されていないヘッダーです。');
+    }
+    if (header === 'authorization' && !/^Bearer \S+$/i.test(value)) {
+      throw new ToolError('Bearer トークンを指定してください。');
     }
     headers[header] = value;
   }
@@ -164,7 +171,8 @@ function destination(config: Target, args: Args) {
   if (
     /[#\\\s\p{Cc}]/u.test(relative) ||
     /%|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(pathname) ||
-    !config.routes.some((route) => route.method === args.method && route.path === pathname)
+    (config.routes !== '*' &&
+      !config.routes.some((route) => route.method === args.method && route.path === pathname))
   ) {
     throw new ToolError('許可されていない操作です。');
   }

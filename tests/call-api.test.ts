@@ -181,3 +181,76 @@ describe('任意API呼び出し', () => {
     expect(result.status).toBe(200);
   });
 });
+
+describe('任意パスを許可した接続先', () => {
+  const targets = {
+    IFTTT: { baseUrl: 'https://hooks.example', routes: '*' },
+    Karakeep: {
+      baseUrl: 'https://bookmarks.example',
+      routes: '*',
+      allowedHeaders: ['authorization'],
+    },
+    HomeServer: {
+      baseUrl: 'https://proxy.example',
+      routes: [{ method: 'POST', path: '/report/api/partner-invoices' }],
+    },
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])(
+    'スキル指定の %s と相対パスを登録先に転送する',
+    async (method) => {
+      const send = vi.fn().mockResolvedValueOnce(Response.json({ ok: true }));
+      vi.stubGlobal('fetch', send);
+
+      await callApi.create(targets).execute({
+        target: 'Karakeep',
+        path: '/api/v1/bookmarks/a',
+        method,
+        headers: { Authorization: 'Bearer dummy' },
+      });
+
+      expect(send).toHaveBeenCalledWith(
+        'https://bookmarks.example/api/v1/bookmarks/a',
+        expect.objectContaining({
+          method,
+          redirect: 'error',
+          headers: { authorization: 'Bearer dummy' },
+        }),
+      );
+    },
+  );
+
+  it('IFTTTのイベント名をスキルから指定できる', async () => {
+    const send = vi.fn().mockResolvedValueOnce(new Response('OK'));
+    vi.stubGlobal('fetch', send);
+    await callApi
+      .create(targets)
+      .execute({ target: 'IFTTT', method: 'POST', path: '/trigger/test/with/key/dummy' });
+    expect(send).toHaveBeenCalledWith(
+      'https://hooks.example/trigger/test/with/key/dummy',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('任意パスでも接続先やヘッダーの制限を維持し、別の接続先の許可範囲を広げない', async () => {
+    const send = vi.fn();
+    vi.stubGlobal('fetch', send);
+    const tool = callApi.create(targets);
+    for (const args of [
+      { path: '//elsewhere.example/path' },
+      { path: 'https://elsewhere.example/path' },
+      { path: '/../path' },
+      { headers: { Host: 'other.example' } },
+      { headers: { Authorization: 'Bearer dummy' } },
+      { target: 'HomeServer', path: '/report/api/partner-invoices', method: 'GET' },
+      { target: 'HomeServer', path: '/other' },
+    ]) {
+      await expect(
+        tool.execute({ target: 'IFTTT', method: 'POST', path: '/test', ...args }),
+      ).rejects.toThrow();
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+});
