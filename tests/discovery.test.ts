@@ -103,6 +103,17 @@ describe('DiscoveryHandler', () => {
     expect(result.headers['access-control-allow-headers']).toBeDefined();
   });
 
+  it.each(['oauth-authorization-server', 'oauth-protected-resource/mcp'])(
+    'GET %s で操作別のスコープを公開する',
+    (endpoint) => {
+      const response = handleDiscoveryRequest('/.well-known/' + endpoint, env);
+      const scopes = JSON.parse(response.body).scopes_supported;
+      for (const scope of ['api.call', 'shopping.read', 'shopping.add', 'shopping.complete']) {
+        expect(scopes).toContain('https://' + env.CUSTOM_DOMAIN + '/' + scope);
+      }
+    },
+  );
+
   it('未定義の Discovery パスには 404 を返す', () => {
     const result = handleDiscoveryRequest('/.well-known/unknown', env);
 

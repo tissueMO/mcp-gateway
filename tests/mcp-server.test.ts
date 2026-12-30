@@ -4,7 +4,19 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { handler } from '../src/index.js';
 
 const TOOLS = ['shopping_list_items', 'shopping_add_item', 'shopping_complete_items'];
-const CLAIMS = { sub: 'user', client_id: 'app', token_use: 'access' };
+const ISSUER = 'https://mcp.example';
+const ACCESS = ISSUER + '/mcp.access';
+const READ = ISSUER + '/shopping.read';
+const ADD = ISSUER + '/shopping.add';
+const COMPLETE = ISSUER + '/shopping.complete';
+const API_CALL = ISSUER + '/api.call';
+const CLAIMS = {
+  sub: 'user',
+  client_id: 'app',
+  token_use: 'access',
+};
+const SHOPPING = [ACCESS, READ, ADD, COMPLETE];
+const GENERIC = [ACCESS, API_CALL];
 const ITEM = { id: 'a', text: '牛乳' };
 const API = 'https://shop.example/list/api/integrations/v1/items';
 const fetchMock = vi.fn<typeof fetch>();
@@ -12,16 +24,12 @@ let settings: Record<string, unknown>;
 
 beforeEach(() => {
   vi.stubEnv('TARGETS_PARAMETER_NAME', '/mock/http');
-  vi.stubEnv('PERMISSIONS_PARAMETER_NAME', '/grants');
+  vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+  vi.stubEnv('SHOPPING_BASE_URL', 'https://shop.example/list/');
   vi.stubEnv('SHOPPING_PARAMETER_NAME', '/apps/list');
 
   settings = {
-    '/grants': [
-      { sub: 'user', clientId: 'app', tools: TOOLS },
-      { sub: 'user', clientId: 'reader', tools: [TOOLS[0]] },
-      { sub: 'user', clientId: 'generic', tools: ['call_api'] },
-    ],
-    '/apps/list': { baseUrl: 'https://shop.example/list/', token: 'private-key' },
+    '/apps/list': 'private-key',
     '/mock/http': {
       home: { baseUrl: 'https://home.example/app', routes: [{ method: 'GET', path: '/status' }] },
     },
@@ -33,7 +41,12 @@ beforeEach(() => {
     if (!Object.hasOwn(settings, name)) {
       throw new Error('unexpected parameter');
     }
-    return { Parameter: { Type: 'SecureString', Value: JSON.stringify(settings[name]) } };
+    return {
+      Parameter: {
+        Type: 'SecureString',
+        Value: name === '/apps/list' ? settings[name] : JSON.stringify(settings[name]),
+      },
+    };
   });
   vi.stubGlobal('fetch', fetchMock);
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -49,9 +62,18 @@ afterEach(() => {
 /**
  * 認証情報を付けてMCPリクエストを送信します。
  */
-async function rpc(method: string, params = {}, claims = CLAIMS) {
+async function rpc(
+  method: string,
+  params = {},
+  scopes = SHOPPING,
+  claims: Record<string, string> = CLAIMS,
+) {
   const response = await handler({
-    requestContext: { requestId: 'req', http: { method: 'POST' }, authorizer: { jwt: { claims } } },
+    requestContext: {
+      requestId: 'req',
+      http: { method: 'POST' },
+      authorizer: { jwt: { claims, scopes } },
+    },
     rawPath: '/mcp',
     headers: { authorization: 'Bearer private-jwt' },
     body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
@@ -61,25 +83,29 @@ async function rpc(method: string, params = {}, claims = CLAIMS) {
 }
 
 /**
- * 指定したクライアントでツールを呼び出します。
+ * 指定したスコープでツールを呼び出します。
  */
-function call(name: string, args: unknown, clientId = 'app') {
-  return rpc('tools/call', { name, arguments: args }, { ...CLAIMS, client_id: clientId });
+function call(name: string, args: unknown, scopes = SHOPPING) {
+  return rpc('tools/call', { name, arguments: args }, scopes);
 }
 
-it('利用者とクライアントの両方で一覧と実行を制限する', async () => {
-  for (const claims of [
-    { ...CLAIMS, sub: 'other' },
-    { ...CLAIMS, client_id: 'other' },
-  ]) {
-    expect((await rpc('tools/list', {}, claims)).result.tools).toEqual([]);
-  }
+it.each([
+  [READ, TOOLS[0]],
+  [ADD, TOOLS[1]],
+  [COMPLETE, TOOLS[2]],
+  [API_CALL, 'call_api'],
+])('スコープ %s で %s だけを公開する', async (scope, name) => {
+  const reply = await rpc('tools/list', {}, [ACCESS, scope]);
+  expect(reply.result.tools.map((tool: { name: string }) => tool.name)).toEqual([name]);
+});
 
-  const reader = await rpc('tools/list', {}, { ...CLAIMS, client_id: 'reader' });
-
-  expect(reader.result.tools.map((tool: { name: string }) => tool.name)).toEqual([TOOLS[0]]);
-  expect((await call(TOOLS[1], { text: '牛乳' }, 'reader')).error).toBeDefined();
-  expect((await call(TOOLS[2], { ids: ['a'] }, 'reader')).error).toBeDefined();
+it('読み取り権限で追加、購入確定、任意API呼び出しはできない', async () => {
+  const reader = [ACCESS, READ];
+  expect((await call(TOOLS[1], { text: '牛乳' }, reader)).error).toBeDefined();
+  expect((await call(TOOLS[2], { ids: ['a'] }, reader)).error).toBeDefined();
+  expect(
+    (await call('call_api', { target: 'home', method: 'GET', path: '/status' }, reader)).error,
+  ).toBeDefined();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -149,7 +175,7 @@ it.each([400, 401, 500, 200, 0])('追加の失敗時に再送せず生の応答�
 });
 
 it('許可済みの汎用APIを呼び出す', async () => {
-  const list = await rpc('tools/list', {}, { ...CLAIMS, client_id: 'generic' });
+  const list = await rpc('tools/list', {}, GENERIC);
 
   expect(list.result.tools[0].inputSchema.properties.target.enum).toEqual(['home']);
   fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
@@ -157,7 +183,7 @@ it('許可済みの汎用APIを呼び出す', async () => {
   const reply = await call(
     'call_api',
     { target: 'home', method: 'GET', path: '/status?id=private' },
-    'generic',
+    GENERIC,
   );
 
   expect(JSON.parse(reply.result.content[0].text).data).toEqual({ ok: true });
@@ -182,7 +208,7 @@ it('許可範囲外の汎用APIは呼び出さない', async () => {
     { headers: { Authorization: 'override' } },
     { headers: { 'X-HTTP-Method-Override': 'POST' } },
   ]) {
-    const reply = await call('call_api', { ...args, ...override }, 'generic');
+    const reply = await call('call_api', { ...args, ...override }, GENERIC);
 
     expect(reply.error || reply.result.isError).toBeTruthy();
   }
@@ -205,18 +231,17 @@ it('監査ログには識別子、ツール名、結果、所要時間だけを�
   ]);
 });
 
-it('委任した操作がない利用者には一覧も実行も許可しない', async () => {
-  settings['/grants'] = [{ sub: 'user', clientId: 'app', tools: [] }];
-
-  expect((await rpc('tools/list')).result.tools).toEqual([]);
-  expect((await call(TOOLS[1], { text: '牛乳' })).error).toBeDefined();
+it('共通権限だけではツールを使えず、別ドメインのスコープも無視する', async () => {
+  const scopes = [ACCESS, 'https://other.example/shopping.add', READ + '.extra'];
+  expect((await rpc('tools/list', {}, scopes)).result.tools).toEqual([]);
+  expect((await call(TOOLS[1], { text: '牛乳' }, scopes)).error).toBeDefined();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('接続先の件数にかかわらず権限に従ってツールを一覧に載せる', async () => {
   settings['/mock/http'] = {};
 
-  const reply = await rpc('tools/list', {}, { ...CLAIMS, client_id: 'generic' });
+  const reply = await rpc('tools/list', {}, GENERIC);
 
   expect(reply.result.tools).toMatchObject([{ name: 'call_api' }]);
 });
@@ -284,11 +309,7 @@ it('汎用APIのエラー本文と認証ヘッダーを開示しない', async (
     new Response('private', { status: 500, headers: { 'set-cookie': 'private' } }),
   );
 
-  const reply = await call(
-    'call_api',
-    { target: 'home', method: 'GET', path: '/status' },
-    'generic',
-  );
+  const reply = await call('call_api', { target: 'home', method: 'GET', path: '/status' }, GENERIC);
 
   expect(JSON.stringify(reply)).not.toContain('private');
   expect(reply.result.isError).toBe(true);
@@ -319,10 +340,31 @@ it.each([
 });
 
 it('許可したツールをそれぞれ1件ずつ公開する', async () => {
-  settings['/grants'] = [{ sub: 'user', clientId: 'app', tools: [...TOOLS, 'call_api'] }];
-
-  const reply = await rpc('tools/list');
+  const reply = await rpc('tools/list', {}, [...SHOPPING, API_CALL]);
   const names = reply.result.tools.map((tool: { name: string }) => tool.name);
 
   expect(names.sort()).toEqual([...TOOLS, 'call_api'].sort());
 });
+
+it.each(['alice', 'bob'])(
+  '同じスコープなら利用者 %s も一覧を取得でき、監査ログには本人のIDが残る',
+  async (sub) => {
+    const claims = { ...CLAIMS, sub };
+    const scopes = [ACCESS, READ];
+    const list = await rpc('tools/list', {}, scopes, claims);
+    expect(list.result.tools).toMatchObject([{ name: 'shopping_list_items' }]);
+
+    fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
+    const reply = await rpc(
+      'tools/call',
+      { name: 'shopping_list_items', arguments: {} },
+      scopes,
+      claims,
+    );
+
+    expect(JSON.parse(reply.result.content[0].text)).toEqual({ items: [] });
+    expect(console.log).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: sub, result: 'success' }),
+    );
+  },
+);

@@ -1,31 +1,38 @@
 import type { ToolModule } from './tool.js';
-import { permissions, type Identity } from '../settings.js';
+import type { Identity } from '../settings.js';
 
 import { callApi } from './call-api.js';
 import { shoppingListItems, shoppingAddItem, shoppingCompleteItems } from './shopping.js';
 
-const MODULES: Record<string, ToolModule> = {
-  call_api: callApi,
-  shopping_list_items: shoppingListItems,
-  shopping_add_item: shoppingAddItem,
-  shopping_complete_items: shoppingCompleteItems,
+const MODULES: Record<string, { scope: string; tool: ToolModule }> = {
+  call_api: { scope: 'api.call', tool: callApi },
+  shopping_list_items: { scope: 'shopping.read', tool: shoppingListItems },
+  shopping_add_item: { scope: 'shopping.add', tool: shoppingAddItem },
+  shopping_complete_items: { scope: 'shopping.complete', tool: shoppingCompleteItems },
 };
 
 /**
- * 権限名と同じ名前でツールを登録し、接続設定をリクエスト内で共有します。
+ * Cognitoのリソースサーバーに登録したスコープを返します。
+ */
+export function supportedScopes(issuer: string) {
+  const operations = Object.values(MODULES).map(({ scope }) => issuer + '/' + scope);
+  return [issuer + '/mcp.access', ...operations];
+}
+
+/**
+ * 検証済みのスコープに対応するツールだけを公開します。
  */
 export async function availableTools(identity: Identity, requested?: string) {
-  // 利用者が委任した操作の選択
-  const allowed = await permissions(identity);
   const modules = Object.entries(MODULES).filter(
-    ([name]) => allowed.has(name) && (requested === undefined || requested === name),
+    ([name, { scope }]) =>
+      identity.scopes.has(scope) && (requested === undefined || requested === name),
   );
 
   // 同じ接続先の設定は一度だけ取得
   const settings = new Map<ToolModule['load'], Promise<unknown>>();
 
   return Promise.all(
-    modules.map(async ([name, module]) => {
+    modules.map(async ([name, { tool: module }]) => {
       const setting = settings.get(module.load) ?? module.load();
       settings.set(module.load, setting);
 

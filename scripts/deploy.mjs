@@ -6,7 +6,7 @@ const PARAMETERS = {
   GeminiCallbackUrl: 'GEMINI_CALLBACK_URL',
   ChatGptCallbackUrl: 'CHATGPT_CALLBACK_URL',
   TargetsParameterName: 'TARGETS_PARAMETER_NAME',
-  PermissionsParameterName: 'PERMISSIONS_PARAMETER_NAME',
+  ShoppingBaseUrl: 'SHOPPING_BASE_URL',
   ShoppingParameterName: 'SHOPPING_PARAMETER_NAME',
   DomainName: 'DOMAIN_NAME',
   HostedZoneId: 'HOSTED_ZONE_ID',

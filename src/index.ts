@@ -74,6 +74,17 @@ async function mcp(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
     return json({ error: 'Unauthorized' }, 401);
   }
 
+  // このゲートウェイに発行されたスコープだけを採用
+  const prefix = 'https://' + process.env.CUSTOM_DOMAIN + '/';
+  const granted = event.requestContext.authorizer.jwt.scopes ?? [];
+  const scopes = new Set(
+    granted.filter((scope) => scope.startsWith(prefix)).map((scope) => scope.slice(prefix.length)),
+  );
+
+  if (!scopes.has('mcp.access')) {
+    return json({ error: 'Forbidden' }, 403);
+  }
+
   // JSON-RPC本文の復元
   let body: unknown;
   try {
@@ -83,8 +94,8 @@ async function mcp(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
     return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
   }
 
-  // 利用者と委任先の識別
-  const identity = { sub: claims.data.sub, clientId: claims.data.client_id };
+  // 利用者と操作権限
+  const identity = { sub: claims.data.sub, scopes };
   const reply = await handleMcpRequest(identity, event.requestContext.requestId, body);
   return json(reply, 200, { 'mcp-protocol-version': PROTOCOL_VERSION });
 }

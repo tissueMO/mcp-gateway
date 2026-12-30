@@ -7,11 +7,16 @@ afterEach(() => vi.unstubAllEnvs());
 /**
  * 初期化要求を含むHTTPイベントを送信します。
  */
-function request(method: string, rawPath: string, claims?: Record<string, string>) {
+function request(
+  method: string,
+  rawPath: string,
+  claims?: Record<string, string>,
+  scopes: string[] = [],
+) {
   return handler({
     rawPath,
     headers: { authorization: 'Bearer dummy' },
-    requestContext: { http: { method }, authorizer: { jwt: { claims } } },
+    requestContext: { http: { method }, authorizer: { jwt: { claims, scopes } } },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
   } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer);
 }
@@ -48,11 +53,17 @@ it('認可サーバーの情報に外部設定を反映する', async () => {
 });
 
 it('認証済みのPOST /mcp で初期化する', async () => {
-  const response = await request('POST', '/mcp', {
-    sub: 'user',
-    client_id: 'client',
-    token_use: 'access',
-  });
+  vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+  const response = await request(
+    'POST',
+    '/mcp',
+    {
+      sub: 'user',
+      client_id: 'client',
+      token_use: 'access',
+    },
+    ['https://mcp.example/mcp.access'],
+  );
 
   expect(response.statusCode).toBe(200);
   expect(JSON.parse(response.body)).toMatchObject({
@@ -80,4 +91,30 @@ it.each([
   ['POST', '/mcp', 401],
 ] as const)('%s %s では認証なしに初期化できない', async (method, path, status) => {
   expect((await request(method, path)).statusCode).toBe(status);
+});
+
+it('操作スコープだけのトークンではMCPに接続できない', async () => {
+  vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+  const claims = {
+    sub: 'user',
+    client_id: 'app',
+    token_use: 'access',
+  };
+  const response = await request('POST', '/mcp', claims, ['https://mcp.example/shopping.read']);
+  expect(response.statusCode).toBe(403);
+});
+
+it('検証済みスコープがないリクエストを拒否する', async () => {
+  vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+  const claims = {
+    sub: 'user',
+    client_id: 'app',
+    token_use: 'access',
+  };
+  const reply = await handler({
+    rawPath: '/mcp',
+    requestContext: { http: { method: 'POST' }, authorizer: { jwt: { claims } } },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+  } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer);
+  expect(reply.statusCode).toBe(403);
 });

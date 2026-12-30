@@ -10,9 +10,9 @@ Parameters:
   TargetsParameterName:
     Type: String
     AllowedPattern: '/[a-zA-Z0-9_./-]+'
-  PermissionsParameterName:
+  ShoppingBaseUrl:
     Type: String
-    AllowedPattern: '/[a-zA-Z0-9_./-]+'
+    AllowedPattern: 'https://[^?# ]+'
   ShoppingParameterName:
     Type: String
     AllowedPattern: '/[a-zA-Z0-9_./-]+'
@@ -51,6 +51,14 @@ Resources:
       Scopes:
         - ScopeName: 'mcp.access'
           ScopeDescription: 'Access MCP Gateway'
+        - ScopeName: 'api.call'
+          ScopeDescription: 'Call permitted APIs'
+        - ScopeName: 'shopping.read'
+          ScopeDescription: 'List shopping items'
+        - ScopeName: 'shopping.add'
+          ScopeDescription: 'Add shopping items'
+        - ScopeName: 'shopping.complete'
+          ScopeDescription: 'Complete shopping items'
 
   CognitoUserPoolClientGemini:
     Type: AWS::Cognito::UserPoolClient
@@ -67,6 +75,10 @@ Resources:
         - email
         - profile
         - !Sub 'https://${DomainName}/mcp.access'
+        - !Sub 'https://${DomainName}/api.call'
+        - !Sub 'https://${DomainName}/shopping.read'
+        - !Sub 'https://${DomainName}/shopping.add'
+        - !Sub 'https://${DomainName}/shopping.complete'
       CallbackURLs:
         - !Ref GeminiCallbackUrl
       SupportedIdentityProviders:
@@ -87,6 +99,10 @@ Resources:
         - email
         - profile
         - !Sub 'https://${DomainName}/mcp.access'
+        - !Sub 'https://${DomainName}/api.call'
+        - !Sub 'https://${DomainName}/shopping.read'
+        - !Sub 'https://${DomainName}/shopping.add'
+        - !Sub 'https://${DomainName}/shopping.complete'
       CallbackURLs:
         - !Ref ChatGptCallbackUrl
       SupportedIdentityProviders:
@@ -151,7 +167,7 @@ Resources:
           COGNITO_DOMAIN: !Ref UserPoolDomain
           CUSTOM_DOMAIN: !Ref DomainName
           TARGETS_PARAMETER_NAME: !Ref TargetsParameterName
-          PERMISSIONS_PARAMETER_NAME: !Ref PermissionsParameterName
+          SHOPPING_BASE_URL: !Ref ShoppingBaseUrl
           SHOPPING_PARAMETER_NAME: !Ref ShoppingParameterName
       Policies:
         - Statement:
@@ -160,7 +176,6 @@ Resources:
                 - ssm:GetParameter
               Resource:
                 - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TargetsParameterName}'
-                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${PermissionsParameterName}'
                 - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ShoppingParameterName}'
       Events:
         # ルートエンドポイント (Public: プローブ・ヘルスチェック用)
@@ -179,6 +194,10 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /mcp
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+              AuthorizationScopes:
+                - !Sub 'https://${DomainName}/mcp.access'
         # CORS プリフライト用 (Public)
         McpOptionsRoute:
           Type: HttpApi

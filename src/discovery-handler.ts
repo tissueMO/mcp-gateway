@@ -1,3 +1,4 @@
+import { supportedScopes } from './tools/index.js';
 import { json } from './http.js';
 
 /**
@@ -20,7 +21,7 @@ export function handleDiscoveryRequest(path: string, env: Record<string, string 
 
   // 保護リソース
   const issuer = 'https://' + CUSTOM_DOMAIN;
-  const scopes = ['openid', 'email', 'profile', issuer + '/mcp.access'];
+  const scopes = ['openid', 'email', 'profile', ...supportedScopes(issuer)];
 
   if (endpoint === 'oauth-protected-resource') {
     return json({

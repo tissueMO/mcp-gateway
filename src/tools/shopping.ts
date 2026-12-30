@@ -124,5 +124,6 @@ async function request(
  * 買い物リスト専用の認証情報を取得します。
  */
 async function load() {
-  return readSetting(process.env.SHOPPING_PARAMETER_NAME, z.literal('SecureString'));
+  const token = await readSetting(process.env.SHOPPING_PARAMETER_NAME, z.literal('SecureString'));
+  return { baseUrl: process.env.SHOPPING_BASE_URL, token };
 }

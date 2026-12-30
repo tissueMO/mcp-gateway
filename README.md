@@ -4,7 +4,7 @@
 </div>
 
 ChatGPT や Gemini などの AI エージェントから、家庭用アプリを操作するための MCP ゲートウェイです。
-利用者と AI エージェントの組ごとに、任せる操作を選べます。
+AI エージェントに許可する操作は Cognito のカスタムスコープだけで管理します。
 
 ## 仕組み
 
@@ -15,28 +15,27 @@ flowchart LR
     ChatGPT --> API["API Gateway"]
     Gemini --> API
     API -->|"認証済みの POST /mcp"| Lambda
-    Lambda -->|"権限と接続先を取得"| SSM
+    Lambda -->|"汎用接続先と買い物用トークンを取得"| SSM
     Lambda --> Shopping["買い物リスト"]
     Lambda --> Other["許可した API"]
 ```
 
-API Gateway が Cognito の JWT を検証します。
-Lambda がアクセストークンから取得するのは、利用者の `sub` とアプリクライアントの `client_id` です。
-
-ツールの一覧取得時と実行時に、AWS Systems Manager（SSM）パラメーターストアの権限設定を確認します。
-一覧に表示され、実行できるのは、利用者とアプリクライアントの組に許可された操作だけです。
+API Gateway が Cognito のアクセストークンと共通スコープ `mcp.access` を検証します。
+利用者が異なっても、スコープが同じなら使えるツールは同じです。
+ツールの一覧取得時と実行時には、アクセストークンに含まれる操作別のスコープを確認します。
+共通スコープだけではツールを使えません。
 
 認証なしで利用できるのは、稼働状況を返す `GET /`、認証先を案内する Discovery、アイコン、CORS のプリフライトです。
 ツールの監査ログにはリクエスト ID、利用者 ID、許可を確認できたツール名、結果、処理時間だけを記録します。
 
 ## ツール一覧
 
-| 操作 | ツール名・権限名 | 実装 |
-| --- | --- | --- |
-| 任意API呼び出し | `call_api` | [call-api.ts](src/tools/call-api.ts) |
-| 未購入商品の一覧取得 | `shopping_list_items` | [shopping.ts](src/tools/shopping.ts) |
-| 商品の追加 | `shopping_add_item` | [shopping.ts](src/tools/shopping.ts) |
-| 購入確定 | `shopping_complete_items` | [shopping.ts](src/tools/shopping.ts) |
+| 操作 | ツール名 | 操作スコープ | 実装 |
+| --- | --- | --- | --- |
+| 任意API呼び出し | `call_api` | `api.call` | [call-api.ts](src/tools/call-api.ts) |
+| 未購入商品の一覧取得 | `shopping_list_items` | `shopping.read` | [shopping.ts](src/tools/shopping.ts) |
+| 商品の追加 | `shopping_add_item` | `shopping.add` | [shopping.ts](src/tools/shopping.ts) |
+| 購入確定 | `shopping_complete_items` | `shopping.complete` | [shopping.ts](src/tools/shopping.ts) |
 
 [ツールの登録一覧](src/tools/index.ts) と [共通インターフェース](src/tools/tool.ts) は Lambda とローカルサーバーで共用します。
 
@@ -93,14 +92,13 @@ Docker Compose と、配備に使う AWS 認証情報を用意します。
 | `CHATGPT_CALLBACK_URL` | ChatGPT の OAuth リダイレクト URI |
 | `GEMINI_CALLBACK_URL` | Gemini の OAuth リダイレクト URI |
 | `TARGETS_PARAMETER_NAME` | 任意API呼び出しの接続先を保存する SSM パラメーター名 |
-| `PERMISSIONS_PARAMETER_NAME` | 操作権限を保存する SSM パラメーター名 |
-| `SHOPPING_PARAMETER_NAME` | 買い物リストの接続設定を保存する SSM パラメーター名 |
+| `SHOPPING_BASE_URL` | 買い物用プロキシーの HTTPS ベース URL（CloudFormation の `ShoppingBaseUrl`） |
+| `SHOPPING_PARAMETER_NAME` | 買い物リストの専用トークンを保存する SSM パラメーター名 |
 | `SAM_S3_BUCKET` | 配備用に作成した S3 バケットの名前 |
 
 ### SSM に登録する値
 
-用途ごとに異なるパラメーターを作成し、`/` で始まる名前をそれぞれの環境変数に指定します。
-以下の JSON は設定例です。
+AWS Systems Manager（SSM）パラメーターストアに次の2件を用意し、`/` で始まる名前をそれぞれの環境変数に指定します。
 
 秘密情報を含む値には SecureString を使ってください。
 独自の KMS キーを使う場合は Lambda 実行ロールに復号権限も必要です。
@@ -123,38 +121,22 @@ AI エージェントはクエリーと本文を指定でき、呼び出しに�
 
 この例では `{"target":"home","method":"GET","path":"/status"}` で稼働状況を取得できます。
 
-#### 操作権限（`PERMISSIONS_PARAMETER_NAME`）
+#### 買い物リストの専用トークン（`SHOPPING_PARAMETER_NAME`）
 
-初回配備では、アプリクライアント ID が発行されるまで `[]` を登録しておきます。
-配備後に Cognito の利用者 ID と、SAM が出力したアプリクライアント ID で以下のプレースホルダーを置き換えます。
-利用者とアプリクライアントの組ごとに1件ずつ登録してください。
+Nuxt の `NUXT_INTEGRATION_API_TOKEN` と同じトークン文字列を SecureString で登録します。
+JSON の引用符や `Bearer ` は付けません。
+Lambda がリクエストの送信時に `Authorization` ヘッダーを組み立てます。
 
-```json
-[
-  {
-    "sub": "<利用者のsub>",
-    "clientId": "<ChatGptClientId>",
-    "tools": ["shopping_list_items"]
-  },
-  {
-    "sub": "<利用者のsub>",
-    "clientId": "<GeminiClientId>",
-    "tools": ["shopping_list_items", "shopping_add_item", "shopping_complete_items", "call_api"]
-  }
-]
-```
+### 買い物用プロキシー
 
-#### 買い物リストの接続設定（`SHOPPING_PARAMETER_NAME`）
+`SHOPPING_BASE_URL` にはシステム間通信用の API Gateway の URL を、アプリの公開パスまで含めて指定します（例 `https://proxy.example.com/shopping-list/`）。
+ゲートウェイはこの URL に連携 API のパスを追加します。
+画面用の CloudFront は経由しません。
 
-次の JSON を SecureString で登録します。
-専用トークンは Nuxt の非公開ランタイム設定と同じ値にします。
-
-```json
-{ "baseUrl": "https://shop.example.com/list/", "token": "<専用トークン>" }
-```
-
-Lambda は専用トークンを Bearer 認証に使います。
-CloudFront がログイン画面へ転送する構成では、既存の認証を維持し、サーバー間通信用の認証付き経路を用意してください。
+`shopping-proxy.yaml` は既存の HTTP API に一覧取得、追加、購入確定の3ルートを追加します。
+`ShoppingListProxy` がパスとメソッドを保ったまま、VPC 内の nginx へ転送します。
+API Gateway のルート認証は `NONE` です。
+専用トークンの照合は買い物アプリが行うため、公開前にトークンなしの要求が拒否されることを確認してください。
 
 ## ビルドと配備
 
@@ -172,21 +154,39 @@ docker compose run --rm app npm test
 docker compose run --rm app npm run build
 docker compose run --rm app npm run build:local
 docker compose run --rm app sam validate --lint -t template.yaml
-docker compose run --rm app sam build
+docker compose run --rm app sam build -t template.yaml
+docker compose run --rm app sam validate --lint -t shopping-proxy.yaml
+docker compose run --rm app sam build -t shopping-proxy.yaml --build-dir .aws-sam/shopping-proxy
 ```
 
 TypeScript の書式は `docker compose run --rm app npm run format` で整えます。
 
 ### AWS への配備
 
-次のコマンドは AWS のリソースを作成または更新します。
+プロキシーは MCP Gateway と別のスタックに先に配備します。
+`ProxyApiId` に既存の HTTP API の ID、`SubnetIds` にサブネット ID のカンマ区切りリスト、`SecurityGroupId` に Lambda 用セキュリティグループの ID を指定します。
+`ShoppingOrigin` には VPC 内の nginx のオリジンを指定します（例 `http://home.internal`）。
+自動デプロイが有効な API ではルート作成時に公開されます。
+
+```bash
+docker compose run --rm app sam deploy \
+  --template-file .aws-sam/shopping-proxy/template.yaml \
+  --stack-name shopping-list-proxy --capabilities CAPABILITY_IAM \
+  --s3-bucket '<配備用バケット>' --confirm-changeset \
+  --parameter-overrides ProxyApiId='<API ID>' SubnetIds='<サブネットIDの一覧>' \
+    SecurityGroupId='<セキュリティグループID>' ShoppingOrigin='<内部オリジン>'
+```
+
+プロキシー経由の一覧取得で、トークンなしなら 401、正しいトークンなら 200 が返ることを確認します。
+次のコマンドで MCP Gateway を配備します。
 配備先と設定値を確認してから実行してください。
 
 ```bash
 docker compose run --rm app npm run deploy
 ```
 
-配備後は `PERMISSIONS_PARAMETER_NAME` で指定した SSM パラメーターに、利用者 ID とアプリクライアント ID の組ごとに許可する操作を登録してください。
+SAM は両アプリクライアントで表の4操作を要求できるように設定します。
+要求できる操作をクライアント別に絞るには、該当する `AllowedOAuthScopes` から不要な操作を外してください。
 
 ## AI エージェントの接続
 
@@ -194,21 +194,31 @@ docker compose run --rm app npm run deploy
 認証方式は OAuth 2.0 の認可コードフローです。
 `DiscoveryUrl` で認可先を確認できます。
 トークンの取得先は `OAuthTokenEndpoint` です。
-スコープは `https://<DOMAIN_NAME>/mcp.access` です。
+共通スコープと必要な操作スコープを、空白で区切って要求します。
+各スコープの先頭に `https://<DOMAIN_NAME>/` を付けます。
+権限を変更したら、各エージェントで再認可してください。
 
 ### ChatGPT
 
 ChatGPT のリダイレクト URI が `CHATGPT_CALLBACK_URL` の値と一致することを確認してください。
 ChatGPT に設定するのは、SAM が出力した `ChatGptClientId` と、対応する Cognito アプリクライアントのシークレットです。
 
-上の権限例で ChatGPT に許可した操作は未購入商品の一覧取得だけです。
+一覧取得だけを要求する例です。
+
+```text
+https://<DOMAIN_NAME>/mcp.access https://<DOMAIN_NAME>/shopping.read
+```
 
 ### Gemini
 
 Gemini のリダイレクト URI が `GEMINI_CALLBACK_URL` の値と一致することを確認してください。
 Gemini に設定するのは、SAM が出力した `GeminiClientId` と、対応する Cognito アプリクライアントのシークレットです。
 
-上の権限例で Gemini に許可した操作は買い物リストの3操作と任意API呼び出しです。
+全ツールを要求する例です。
+
+```text
+https://<DOMAIN_NAME>/mcp.access https://<DOMAIN_NAME>/api.call https://<DOMAIN_NAME>/shopping.read https://<DOMAIN_NAME>/shopping.add https://<DOMAIN_NAME>/shopping.complete
+```
 
 ## 動作確認
 
@@ -222,7 +232,8 @@ docker compose run --rm -e MCP_ACCESS_TOKEN app node scripts/verify-integration.
 ```
 
 ローカルの MCP Inspector は Cognito のログインを省き、実際の SSM と接続先にアクセスします。
-検証用のパラメーター名を使い、`.env` の `LOCAL_SUB` と `LOCAL_CLIENT_ID` に検証用の利用者とクライアントの ID を設定してください。
+検証用の接続先と SSM パラメーターを使ってください。
+`.env` の `LOCAL_SUB` に検証用の利用者 ID を、`LOCAL_SCOPES` に操作スコープの短い名前を空白区切りで指定します（例 `LOCAL_SCOPES="shopping.read shopping.add"`）。
 
 ```bash
 docker compose run --rm -p 5173:5173 app npm run inspect

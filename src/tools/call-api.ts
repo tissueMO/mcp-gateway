@@ -31,7 +31,8 @@ export const callApi: ToolModule = { load, create };
  * 汎用APIの接続先を取得します。
  */
 async function load() {
-  return readSetting(process.env.TARGETS_PARAMETER_NAME);
+  const value = await readSetting(process.env.TARGETS_PARAMETER_NAME);
+  return JSON.parse(value);
 }
 
 /**
