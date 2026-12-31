@@ -16,7 +16,8 @@ flowchart LR
     Gemini --> API
     API -->|"認証済みの POST /mcp"| Lambda
     Lambda -->|"汎用接続先と買い物用トークンを取得"| SSM
-    Lambda --> Shopping["買い物リスト"]
+    Lambda --> Proxy["外部の Proxy API"]
+    Proxy --> Shopping["買い物リスト"]
     Lambda --> Other["許可した API"]
 ```
 
@@ -138,10 +139,11 @@ Lambda がリクエストの送信時に `Authorization` ヘッダーを組み�
 ゲートウェイはこの URL に連携 API のパスを追加します。
 画面用の CloudFront は経由しません。
 
-`shopping-proxy.yaml` は既存の HTTP API に一覧取得、追加、購入確定の3ルートを追加します。
-`ShoppingListProxy` がパスとメソッドを保ったまま、VPC 内の nginx へ転送します。
-API Gateway のルート認証は `NONE` です。
-専用トークンの照合は買い物アプリが行うため、公開前にトークンなしの要求が拒否されることを確認してください。
+買い物用プロキシーはほかのプロキシーと同様に手動で管理します。
+MCP Gateway の配備ではプロキシーを作成・更新しません。
+一覧取得、追加、購入確定の3ルートを事前に用意してください。
+プロキシーは HTTP メソッド、パス、認証ヘッダー、本文を買い物アプリに転送します。
+専用トークンは買い物アプリが検証します。
 
 ## ビルドと配備
 
@@ -160,27 +162,11 @@ docker compose run --rm app npm run build
 docker compose run --rm app npm run build:local
 docker compose run --rm app sam validate --lint -t template.yaml
 docker compose run --rm app sam build -t template.yaml
-docker compose run --rm app sam validate --lint -t shopping-proxy.yaml
-docker compose run --rm app sam build -t shopping-proxy.yaml --build-dir .aws-sam/shopping-proxy
 ```
 
 TypeScript の書式は `docker compose run --rm app npm run format` で整えます。
 
 ### AWS への配備
-
-プロキシーは MCP Gateway と別のスタックに先に配備します。
-`ProxyApiId` に既存の HTTP API の ID、`SubnetIds` にサブネット ID のカンマ区切りリスト、`SecurityGroupId` に Lambda 用セキュリティグループの ID を指定します。
-`ShoppingOrigin` には VPC 内の nginx のオリジンを指定します（例 `http://home.internal`）。
-自動デプロイが有効な API ではルート作成時に公開されます。
-
-```bash
-docker compose run --rm app sam deploy \
-  --template-file .aws-sam/shopping-proxy/template.yaml \
-  --stack-name shopping-list-proxy --capabilities CAPABILITY_IAM \
-  --s3-bucket '<配備用バケット>' --confirm-changeset \
-  --parameter-overrides ProxyApiId='<API ID>' SubnetIds='<サブネットIDの一覧>' \
-    SecurityGroupId='<セキュリティグループID>' ShoppingOrigin='<内部オリジン>'
-```
 
 プロキシー経由の一覧取得で、トークンなしなら 401、正しいトークンなら 200 が返ることを確認します。
 次のコマンドで MCP Gateway を配備します。
