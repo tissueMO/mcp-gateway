@@ -44,7 +44,7 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 
 登録した接続先ごとに、許可する HTTP メソッドと相対パスの組を `routes` で指定します。
 `"routes": "*"` を指定した接続先では、外部スキルが下表のメソッドと相対パスを選べます。
-パスはクエリーを除いて完全一致で照合します。
+個別に指定したパスの照合条件は、クエリーを除く完全一致です。
 リダイレクトには従いません。
 
 | 引数 | 指定内容 |
@@ -185,8 +185,9 @@ SAM は両アプリクライアントで表の4操作を要求できるように
 認証方式は OAuth 2.0 の認可コードフローです。
 `DiscoveryUrl` で認可先を確認できます。
 トークンの取得先は `OAuthTokenEndpoint` です。
+Cognito のリソースサーバー識別子と OAuth の `resource` には、末尾の `/mcp` を含む MCP サーバー URL を使います。
 共通スコープと必要な操作スコープを、空白で区切って要求します。
-各スコープの先頭に `https://<DOMAIN_NAME>/` を付けます。
+各カスタムスコープの先頭に `https://<DOMAIN_NAME>/mcp/` を付けます。
 権限を変更したら、各エージェントで再認可してください。
 
 ### ChatGPT
@@ -197,7 +198,7 @@ ChatGPT に設定するのは、SAM が出力した `ChatGptClientId` と、対�
 一覧取得だけを要求する例です。
 
 ```text
-https://<DOMAIN_NAME>/mcp.access https://<DOMAIN_NAME>/shopping.read
+https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/shopping.read
 ```
 
 ### Gemini
@@ -208,7 +209,7 @@ Gemini に設定するのは、SAM が出力した `GeminiClientId` と、対応
 全ツールを要求する例です。
 
 ```text
-https://<DOMAIN_NAME>/mcp.access https://<DOMAIN_NAME>/api.call https://<DOMAIN_NAME>/shopping.read https://<DOMAIN_NAME>/shopping.add https://<DOMAIN_NAME>/shopping.complete
+https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/api.call https://<DOMAIN_NAME>/mcp/shopping.read https://<DOMAIN_NAME>/mcp/shopping.add https://<DOMAIN_NAME>/mcp/shopping.complete
 ```
 
 ## 動作確認

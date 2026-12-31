@@ -46,7 +46,7 @@ Resources:
     Type: AWS::Cognito::UserPoolResourceServer
     Properties:
       UserPoolId: !Ref UserPoolId
-      Identifier: !Sub 'https://${DomainName}'
+      Identifier: !Sub 'https://${DomainName}/mcp'
       Name: MCP Gateway Resource Server
       Scopes:
         - ScopeName: 'mcp.access'
@@ -62,7 +62,6 @@ Resources:
 
   CognitoUserPoolClientGemini:
     Type: AWS::Cognito::UserPoolClient
-    DependsOn: CognitoUserPoolResourceServer
     Properties:
       ClientName: gemini-mcp
       UserPoolId: !Ref UserPoolId
@@ -74,11 +73,11 @@ Resources:
         - openid
         - email
         - profile
-        - !Sub 'https://${DomainName}/mcp.access'
-        - !Sub 'https://${DomainName}/api.call'
-        - !Sub 'https://${DomainName}/shopping.read'
-        - !Sub 'https://${DomainName}/shopping.add'
-        - !Sub 'https://${DomainName}/shopping.complete'
+        - !Sub '${CognitoUserPoolResourceServer}/mcp.access'
+        - !Sub '${CognitoUserPoolResourceServer}/api.call'
+        - !Sub '${CognitoUserPoolResourceServer}/shopping.read'
+        - !Sub '${CognitoUserPoolResourceServer}/shopping.add'
+        - !Sub '${CognitoUserPoolResourceServer}/shopping.complete'
       CallbackURLs:
         - !Ref GeminiCallbackUrl
       SupportedIdentityProviders:
@@ -86,7 +85,6 @@ Resources:
 
   CognitoUserPoolClientChatGpt:
     Type: AWS::Cognito::UserPoolClient
-    DependsOn: CognitoUserPoolResourceServer
     Properties:
       ClientName: chatgpt-mcp
       UserPoolId: !Ref UserPoolId
@@ -98,11 +96,11 @@ Resources:
         - openid
         - email
         - profile
-        - !Sub 'https://${DomainName}/mcp.access'
-        - !Sub 'https://${DomainName}/api.call'
-        - !Sub 'https://${DomainName}/shopping.read'
-        - !Sub 'https://${DomainName}/shopping.add'
-        - !Sub 'https://${DomainName}/shopping.complete'
+        - !Sub '${CognitoUserPoolResourceServer}/mcp.access'
+        - !Sub '${CognitoUserPoolResourceServer}/api.call'
+        - !Sub '${CognitoUserPoolResourceServer}/shopping.read'
+        - !Sub '${CognitoUserPoolResourceServer}/shopping.add'
+        - !Sub '${CognitoUserPoolResourceServer}/shopping.complete'
       CallbackURLs:
         - !Ref ChatGptCallbackUrl
       SupportedIdentityProviders:
@@ -150,6 +148,7 @@ Resources:
             JwtConfiguration:
               issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}'
               audience:
+                - !Ref CognitoUserPoolResourceServer
                 - !Ref CognitoUserPoolClientGemini
                 - !Ref CognitoUserPoolClientChatGpt
 
@@ -166,6 +165,8 @@ Resources:
           COGNITO_USER_POOL_ID: !Ref UserPoolId
           COGNITO_DOMAIN: !Ref UserPoolDomain
           CUSTOM_DOMAIN: !Ref DomainName
+          CHATGPT_CLIENT_ID: !Ref CognitoUserPoolClientChatGpt
+          GEMINI_CLIENT_ID: !Ref CognitoUserPoolClientGemini
           TARGETS_PARAMETER_NAME: !Ref TargetsParameterName
           SHOPPING_BASE_URL: !Ref ShoppingBaseUrl
           SHOPPING_PARAMETER_NAME: !Ref ShoppingParameterName
@@ -197,7 +198,7 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
               AuthorizationScopes:
-                - !Sub 'https://${DomainName}/mcp.access'
+                - !Sub '${CognitoUserPoolResourceServer}/mcp.access'
         # CORS プリフライト用 (Public)
         McpOptionsRoute:
           Type: HttpApi

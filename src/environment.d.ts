@@ -5,6 +5,8 @@ declare namespace NodeJS {
     SHOPPING_PARAMETER_NAME: string;
 
     CUSTOM_DOMAIN: string;
+    CHATGPT_CLIENT_ID: string;
+    GEMINI_CLIENT_ID: string;
     LOCAL_SUB: string;
     LOCAL_SCOPES: string;
   }

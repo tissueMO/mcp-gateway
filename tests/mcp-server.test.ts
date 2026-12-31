@@ -4,12 +4,12 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { handler } from '../src/index.js';
 
 const TOOLS = ['shopping_list_items', 'shopping_add_item', 'shopping_complete_items'];
-const ISSUER = 'https://mcp.example';
-const ACCESS = ISSUER + '/mcp.access';
-const READ = ISSUER + '/shopping.read';
-const ADD = ISSUER + '/shopping.add';
-const COMPLETE = ISSUER + '/shopping.complete';
-const API_CALL = ISSUER + '/api.call';
+const RESOURCE = 'https://mcp.example/mcp';
+const ACCESS = RESOURCE + '/mcp.access';
+const READ = RESOURCE + '/shopping.read';
+const ADD = RESOURCE + '/shopping.add';
+const COMPLETE = RESOURCE + '/shopping.complete';
+const API_CALL = RESOURCE + '/api.call';
 const CLAIMS = {
   sub: 'user',
   client_id: 'app',
@@ -25,6 +25,8 @@ let settings: Record<string, unknown>;
 beforeEach(() => {
   vi.stubEnv('TARGETS_PARAMETER_NAME', '/mock/http');
   vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+  vi.stubEnv('CHATGPT_CLIENT_ID', 'app');
+  vi.stubEnv('GEMINI_CLIENT_ID', 'gemini');
   vi.stubEnv('SHOPPING_BASE_URL', 'https://shop.example/list/');
   vi.stubEnv('SHOPPING_PARAMETER_NAME', '/apps/list');
 

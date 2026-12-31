@@ -1,6 +1,11 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { handler } from '../src/index.js';
+
+beforeEach(() => {
+  vi.stubEnv('CHATGPT_CLIENT_ID', 'client');
+  vi.stubEnv('GEMINI_CLIENT_ID', 'app');
+});
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -62,7 +67,7 @@ it('認証済みのPOST /mcp で初期化する', async () => {
       client_id: 'client',
       token_use: 'access',
     },
-    ['https://mcp.example/mcp.access'],
+    ['https://mcp.example/mcp/mcp.access'],
   );
 
   expect(response.statusCode).toBe(200);
@@ -100,7 +105,7 @@ it('操作スコープだけのトークンではMCPに接続できない', asyn
     client_id: 'app',
     token_use: 'access',
   };
-  const response = await request('POST', '/mcp', claims, ['https://mcp.example/shopping.read']);
+  const response = await request('POST', '/mcp', claims, ['https://mcp.example/mcp/shopping.read']);
   expect(response.statusCode).toBe(403);
 });
 
@@ -117,4 +122,22 @@ it('検証済みスコープがないリクエストを拒否する', async () =
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
   } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer);
   expect(reply.statusCode).toBe(403);
+});
+
+it.each(['client', 'app', 'other'])(
+  '対象APIに発行されたトークンでも許可済みのクライアントだけを通す %s',
+  async (clientId) => {
+    vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+    const aud = 'https://mcp.example/mcp';
+    const claims = { sub: 'user', client_id: clientId, token_use: 'access', aud };
+    const response = await request('POST', '/mcp', claims, [aud + '/mcp.access']);
+    expect(response.statusCode).toBe(clientId === 'other' ? 403 : 200);
+  },
+);
+
+it('別のリソースのスコープを共通権限として扱わない', async () => {
+  vi.stubEnv('CUSTOM_DOMAIN', 'mcp.example');
+  const claims = { sub: 'user', client_id: 'client', token_use: 'access' };
+  const response = await request('POST', '/mcp', claims, ['https://mcp.example/mcp.access']);
+  expect(response.statusCode).toBe(403);
 });

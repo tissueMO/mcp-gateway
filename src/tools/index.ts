@@ -14,9 +14,9 @@ const MODULES: Record<string, { scope: string; tool: ToolModule }> = {
 /**
  * Cognitoのリソースサーバーに登録したスコープを返します。
  */
-export function supportedScopes(issuer: string) {
-  const operations = Object.values(MODULES).map(({ scope }) => issuer + '/' + scope);
-  return [issuer + '/mcp.access', ...operations];
+export function supportedScopes(resource: string) {
+  const operations = Object.values(MODULES).map(({ scope }) => resource + '/' + scope);
+  return [resource + '/mcp.access', ...operations];
 }
 
 /**

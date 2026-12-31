@@ -1,10 +1,19 @@
+import { mcpResource } from './settings.js';
 import { supportedScopes } from './tools/index.js';
 import { json } from './http.js';
 
 /**
  * 公開URLとCognitoの設定からOAuthメタデータを作成します。
  */
-export function handleDiscoveryRequest(path: string, env: Record<string, string | undefined>) {
+export function handleDiscoveryRequest(
+  path: string,
+  env: {
+    CUSTOM_DOMAIN: string;
+    COGNITO_DOMAIN?: string;
+    COGNITO_USER_POOL_ID?: string;
+    AWS_REGION?: string;
+  },
+) {
   // 公開対象のパス
   const endpoint = path.match(/^\/(?:mcp\/)?\.well-known\/([^/]+)(?:\/mcp)?$/)?.[1];
   if (
@@ -21,11 +30,12 @@ export function handleDiscoveryRequest(path: string, env: Record<string, string 
 
   // 保護リソース
   const issuer = 'https://' + CUSTOM_DOMAIN;
-  const scopes = ['openid', 'email', 'profile', ...supportedScopes(issuer)];
+  const resource = mcpResource(CUSTOM_DOMAIN);
+  const scopes = ['openid', 'email', 'profile', ...supportedScopes(resource)];
 
   if (endpoint === 'oauth-protected-resource') {
     return json({
-      resource: path.endsWith('/mcp') ? issuer + '/mcp' : issuer,
+      resource: path.endsWith('/mcp') ? resource : issuer,
       authorization_servers: [issuer],
       scopes_supported: scopes,
       bearer_methods_supported: ['header'],

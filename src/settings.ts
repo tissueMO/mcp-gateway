@@ -6,6 +6,13 @@ export interface Identity {
   scopes: ReadonlySet<string>;
 }
 
+/**
+ * Cognito のカスタムスコープとアクセストークンの対象を表す URL を返します。
+ */
+export function mcpResource(domain: string) {
+  return 'https://' + domain + '/mcp';
+}
+
 const SSM = new SSMClient({});
 
 export const BASE_URL = z.url({ protocol: /^https$/ }).refine((value) => {

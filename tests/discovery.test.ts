@@ -16,7 +16,7 @@ describe('DiscoveryHandler', () => {
     expect(result.statusCode).toBe(200);
     expect(body.issuer).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.token_endpoint).toBe(`https://${env.COGNITO_DOMAIN}/oauth2/token`);
-    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
+    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp/mcp.access`);
   });
 
   it('GET /.well-known/oauth-authorization-server で code_challenge_methods_supported に S256 を設定した認可サーバーメタデータを返す', () => {
@@ -35,7 +35,7 @@ describe('DiscoveryHandler', () => {
     expect(body.issuer).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.code_challenge_methods_supported).toEqual(['S256']);
     expect(body.token_endpoint).toBe(`https://${env.COGNITO_DOMAIN}/oauth2/token`);
-    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
+    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp/mcp.access`);
   });
 
   it('GET /.well-known/oauth-protected-resource でリソースサーバーメタデータを返す', () => {
@@ -45,7 +45,7 @@ describe('DiscoveryHandler', () => {
     expect(result.statusCode).toBe(200);
     expect(body.resource).toBe(`https://${env.CUSTOM_DOMAIN}`);
     expect(body.authorization_servers).toEqual([`https://${env.CUSTOM_DOMAIN}`]);
-    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
+    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp/mcp.access`);
   });
 
   it('GET /.well-known/oauth-protected-resource/mcp で /mcp のリソースサーバーメタデータを返す', () => {
@@ -55,7 +55,7 @@ describe('DiscoveryHandler', () => {
     expect(result.statusCode).toBe(200);
     expect(body.resource).toBe(`https://${env.CUSTOM_DOMAIN}/mcp`);
     expect(body.authorization_servers).toEqual([`https://${env.CUSTOM_DOMAIN}`]);
-    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp.access`);
+    expect(body.scopes_supported).toContain(`https://${env.CUSTOM_DOMAIN}/mcp/mcp.access`);
   });
 
   it('GET /mcp/.well-known/oauth-protected-resource でリソースサーバーメタデータを返す', () => {
@@ -109,10 +109,23 @@ describe('DiscoveryHandler', () => {
       const response = handleDiscoveryRequest('/.well-known/' + endpoint, env);
       const scopes = JSON.parse(response.body).scopes_supported;
       for (const scope of ['api.call', 'shopping.read', 'shopping.add', 'shopping.complete']) {
-        expect(scopes).toContain('https://' + env.CUSTOM_DOMAIN + '/' + scope);
+        expect(scopes).toContain('https://' + env.CUSTOM_DOMAIN + '/mcp/' + scope);
       }
     },
   );
+
+  it('ChatGPTが要求するresourceと各カスタムスコープの識別子が一致する', () => {
+    const metadata = JSON.parse(
+      handleDiscoveryRequest('/.well-known/oauth-protected-resource/mcp', env).body,
+    );
+    const custom = metadata.scopes_supported.filter((scope: string) =>
+      scope.startsWith('https://'),
+    );
+    expect(custom).toHaveLength(5);
+    for (const scope of custom) {
+      expect(scope.slice(0, scope.lastIndexOf('/'))).toBe(metadata.resource);
+    }
+  });
 
   it('未定義の Discovery パスには 404 を返す', () => {
     const result = handleDiscoveryRequest('/.well-known/unknown', env);

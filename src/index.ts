@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { z } from 'zod/v4';
 import { handleDiscoveryRequest } from './discovery-handler.js';
 import { CORS_HEADERS, json } from './http.js';
+import { mcpResource } from './settings.js';
 import { ICON_PNG_BASE64 } from './icon-data.js';
 import { handleMcpRequest, PROTOCOL_VERSION, SERVER } from './mcp-server.js';
 
@@ -74,8 +75,14 @@ async function mcp(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
     return json({ error: 'Unauthorized' }, 401);
   }
 
+  // aud が指定されたトークンでは API Gateway が client_id を検証しない
+  const clients = [process.env.CHATGPT_CLIENT_ID, process.env.GEMINI_CLIENT_ID];
+  if (!clients.includes(claims.data.client_id)) {
+    return json({ error: 'Forbidden' }, 403);
+  }
+
   // このゲートウェイに発行されたスコープだけを採用
-  const prefix = 'https://' + process.env.CUSTOM_DOMAIN + '/';
+  const prefix = mcpResource(process.env.CUSTOM_DOMAIN) + '/';
   const granted = event.requestContext.authorizer.jwt.scopes ?? [];
   const scopes = new Set(
     granted.filter((scope) => scope.startsWith(prefix)).map((scope) => scope.slice(prefix.length)),
