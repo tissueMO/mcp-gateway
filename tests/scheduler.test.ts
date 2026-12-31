@@ -135,3 +135,28 @@ it('秘密を含む一覧応答と不一致の予約応答を返さず、変更�
   expect(JSON.stringify(result)).toContain('再登録する前に一覧');
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  [400, 'INVALID_INPUT'],
+  [401, 'UNAUTHORIZED'],
+  [409, 'CONFLICT'],
+  [500, 'NOT_CONFIGURED'],
+] as const)('連携エラー %s %s を固定コードとして扱う', async (status, code) => {
+  fetchMock.mockResolvedValueOnce(Response.json({ error: { code } }, { status }));
+  const result = await call(SPOT, { target: TARGET, start: START });
+  expect(result).toMatchObject({ result: { isError: true } });
+  expect(JSON.stringify(result)).toContain(code);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [500, { error: { code: 'UPSTREAM_ERROR' } }],
+  [500, { error: { code: 'INVALID_INPUT' } }],
+  [401, { error: { code: 'secret-test-token' } }],
+] as const)('契約外または上流障害では書き込みを再送しない (%s)', async (status, data) => {
+  fetchMock.mockResolvedValueOnce(Response.json(data, { status }));
+  const result = await call(SPOT, { target: TARGET, start: START });
+  expect(JSON.stringify(result)).toContain('再登録する前に一覧');
+  expect(JSON.stringify(result)).not.toContain('secret-test-token');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

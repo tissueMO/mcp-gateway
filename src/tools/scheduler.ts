@@ -89,6 +89,16 @@ export const schedulerCreateSilence = schedulerTool(
     ),
 );
 
+// 連携APIのエラー
+const ERROR_STATUS = new Map([
+  ['INVALID_INPUT', 400],
+  ['UNAUTHORIZED', 401],
+  ['CONFLICT', 409],
+  ['UPSTREAM_ERROR', 500],
+  ['NOT_CONFIGURED', 500],
+]);
+const ERROR_RESPONSE = z.object({ error: z.object({ code: z.string() }) });
+
 /**
  * スケジューラー専用の接続設定と操作を組み合わせます。
  */
@@ -133,14 +143,15 @@ async function request(
       signal: AbortSignal.timeout(10000),
     });
 
+    const data = await response.json();
     if (response.status === 200) {
-      return schema.parse(await response.json());
+      return schema.parse(data);
     }
-    if (response.status === 400) {
-      throw new ToolError('入力した名前・日時・期間を確認してください。');
-    }
-    if (response.status === 401 || response.status === 403) {
-      throw new ToolError('スケジューラーの連携認証に失敗しました。');
+
+    const failure = ERROR_RESPONSE.parse(data);
+    const code = failure.error.code;
+    if (ERROR_STATUS.get(code) === response.status && code !== 'UPSTREAM_ERROR') {
+      throw new ToolError(code);
     }
   } catch (error) {
     if (error instanceof ToolError) {
