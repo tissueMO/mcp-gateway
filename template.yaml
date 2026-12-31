@@ -16,6 +16,12 @@ Parameters:
   ShoppingParameterName:
     Type: String
     AllowedPattern: '/[a-zA-Z0-9_./-]+'
+  SchedulerBaseUrl:
+    Type: String
+    AllowedPattern: 'https://[^?# ]+'
+  SchedulerParameterName:
+    Type: String
+    AllowedPattern: '/[a-zA-Z0-9_./-]+'
   GeminiCallbackUrl:
     Type: String
   ChatGptCallbackUrl:
@@ -59,6 +65,12 @@ Resources:
           ScopeDescription: 'Add shopping items'
         - ScopeName: 'shopping.complete'
           ScopeDescription: 'Complete shopping items'
+        - ScopeName: 'scheduler.read'
+          ScopeDescription: 'Read schedules and timeline'
+        - ScopeName: 'scheduler.spot'
+          ScopeDescription: 'Reserve a one-time execution'
+        - ScopeName: 'scheduler.silent'
+          ScopeDescription: 'Suppress scheduled executions'
 
   CognitoUserPoolClientGemini:
     Type: AWS::Cognito::UserPoolClient
@@ -78,6 +90,9 @@ Resources:
         - !Sub '${CognitoUserPoolResourceServer}/shopping.read'
         - !Sub '${CognitoUserPoolResourceServer}/shopping.add'
         - !Sub '${CognitoUserPoolResourceServer}/shopping.complete'
+        - !Sub '${CognitoUserPoolResourceServer}/scheduler.read'
+        - !Sub '${CognitoUserPoolResourceServer}/scheduler.spot'
+        - !Sub '${CognitoUserPoolResourceServer}/scheduler.silent'
       CallbackURLs:
         - !Ref GeminiCallbackUrl
       SupportedIdentityProviders:
@@ -101,6 +116,9 @@ Resources:
         - !Sub '${CognitoUserPoolResourceServer}/shopping.read'
         - !Sub '${CognitoUserPoolResourceServer}/shopping.add'
         - !Sub '${CognitoUserPoolResourceServer}/shopping.complete'
+        - !Sub '${CognitoUserPoolResourceServer}/scheduler.read'
+        - !Sub '${CognitoUserPoolResourceServer}/scheduler.spot'
+        - !Sub '${CognitoUserPoolResourceServer}/scheduler.silent'
       CallbackURLs:
         - !Ref ChatGptCallbackUrl
       SupportedIdentityProviders:
@@ -170,6 +188,8 @@ Resources:
           TARGETS_PARAMETER_NAME: !Ref TargetsParameterName
           SHOPPING_BASE_URL: !Ref ShoppingBaseUrl
           SHOPPING_PARAMETER_NAME: !Ref ShoppingParameterName
+          SCHEDULER_BASE_URL: !Ref SchedulerBaseUrl
+          SCHEDULER_PARAMETER_NAME: !Ref SchedulerParameterName
       Policies:
         - Statement:
             - Effect: Allow
@@ -178,6 +198,7 @@ Resources:
               Resource:
                 - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TargetsParameterName}'
                 - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ShoppingParameterName}'
+                - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SchedulerParameterName}'
       Events:
         # ルートエンドポイント (Public: プローブ・ヘルスチェック用)
         RootRoute:

@@ -3,6 +3,8 @@ declare namespace NodeJS {
     TARGETS_PARAMETER_NAME: string;
     SHOPPING_BASE_URL: string;
     SHOPPING_PARAMETER_NAME: string;
+    SCHEDULER_BASE_URL: string;
+    SCHEDULER_PARAMETER_NAME: string;
 
     CUSTOM_DOMAIN: string;
     CHATGPT_CLIENT_ID: string;
