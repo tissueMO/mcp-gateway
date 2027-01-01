@@ -4,7 +4,7 @@
 </div>
 
 ChatGPT や Gemini などの AI エージェントから、家庭用アプリを操作するための MCP ゲートウェイです。
-AI エージェントに許可する操作は Cognito のカスタムスコープだけで管理します。
+AI エージェントに許可する操作は Cognito のカスタムスコープで管理します。
 
 ## 仕組み
 
@@ -27,6 +27,11 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 ツールの一覧取得時と実行時には、アクセストークンに含まれる操作別のスコープを確認します。
 共通スコープだけではツールを使えません。
 
+買い物とスケジューラーは同じ読み取り・書き込みスコープを使います。
+`mcp.read` で両アプリの読み取り、`mcp.write` で両アプリへの書き込みを許可します。
+`mcp.write` に読み取り権限は含まれません。
+許可済みの範囲に新しいツールを追加した場合は、クライアントのツール一覧を更新してください。
+
 認証なしで利用できるのは、稼働状況を返す `GET /`、認証先を案内する Discovery、アイコン、CORS のプリフライトです。
 ツールの監査ログにはリクエスト ID、利用者 ID、許可を確認できたツール名、結果、処理時間だけを記録します。
 
@@ -35,13 +40,13 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 | 操作 | ツール名 | 操作スコープ | 実装 |
 | --- | --- | --- | --- |
 | 任意API呼び出し | `call_api` | `api.call` | [call-api.ts](src/tools/call-api.ts) |
-| 未購入商品の一覧取得 | `shopping_list_items` | `shopping.read` | [shopping.ts](src/tools/shopping.ts) |
-| 商品の追加 | `shopping_add_item` | `shopping.add` | [shopping.ts](src/tools/shopping.ts) |
-| 購入確定 | `shopping_complete_items` | `shopping.complete` | [shopping.ts](src/tools/shopping.ts) |
-| 設定の一覧取得 | `scheduler_list_schedules` | `scheduler.read` | [scheduler.ts](src/tools/scheduler.ts) |
-| 期間内の実行予定取得 | `scheduler_get_timeline` | `scheduler.read` | 同上 |
-| 臨時実行の予約 | `scheduler_create_spot` | `scheduler.spot` | 同上 |
-| 定期実行の抑制 | `scheduler_create_silence` | `scheduler.silent` | 同上 |
+| 未購入商品の一覧取得 | `shopping_list_items` | `mcp.read` | [shopping.ts](src/tools/shopping.ts) |
+| 商品の追加 | `shopping_add_item` | `mcp.write` | [shopping.ts](src/tools/shopping.ts) |
+| 購入確定 | `shopping_complete_items` | `mcp.write` | [shopping.ts](src/tools/shopping.ts) |
+| 設定の一覧取得 | `scheduler_list_schedules` | `mcp.read` | [scheduler.ts](src/tools/scheduler.ts) |
+| 期間内の実行予定取得 | `scheduler_get_timeline` | `mcp.read` | 同上 |
+| 臨時実行の予約 | `scheduler_create_spot` | `mcp.write` | 同上 |
+| 定期実行の抑制 | `scheduler_create_silence` | `mcp.write` | 同上 |
 
 [ツールの登録一覧](src/tools/index.ts) と [共通インターフェース](src/tools/tool.ts) は Lambda とローカルサーバーで共用します。
 
@@ -223,7 +228,7 @@ ChatGPT に設定するのは、SAM が出力した `ChatGptClientId` と、対�
 一覧取得だけを要求する例です。
 
 ```text
-https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/shopping.read
+https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/mcp.read
 ```
 
 ### Gemini
@@ -234,7 +239,7 @@ Gemini に設定するのは、SAM が出力した `GeminiClientId` と、対応
 買い物とスケジューラーを含む全ツールを要求する例です。
 
 ```text
-https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/api.call https://<DOMAIN_NAME>/mcp/shopping.read https://<DOMAIN_NAME>/mcp/shopping.add https://<DOMAIN_NAME>/mcp/shopping.complete https://<DOMAIN_NAME>/mcp/scheduler.read https://<DOMAIN_NAME>/mcp/scheduler.spot https://<DOMAIN_NAME>/mcp/scheduler.silent
+https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/api.call https://<DOMAIN_NAME>/mcp/mcp.read https://<DOMAIN_NAME>/mcp/mcp.write
 ```
 
 ## 動作確認
@@ -250,7 +255,7 @@ docker compose run --rm -e MCP_ACCESS_TOKEN app node scripts/verify-integration.
 
 ローカルの MCP Inspector は Cognito のログインを省き、実際の SSM と接続先にアクセスします。
 検証用の接続先と SSM パラメーターを使ってください。
-`.env` の `LOCAL_SUB` に検証用の利用者 ID を、`LOCAL_SCOPES` に操作スコープの短い名前を空白区切りで指定します（例 `LOCAL_SCOPES="shopping.read shopping.add"`）。
+`.env` の `LOCAL_SUB` に検証用の利用者 ID を、`LOCAL_SCOPES` に操作スコープの短い名前を空白区切りで指定します（例 `LOCAL_SCOPES="mcp.read mcp.write"`）。
 
 ```bash
 docker compose run --rm -p 5173:5173 app npm run inspect

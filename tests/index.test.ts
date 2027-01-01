@@ -105,7 +105,7 @@ it('操作スコープだけのトークンではMCPに接続できない', asyn
     client_id: 'app',
     token_use: 'access',
   };
-  const response = await request('POST', '/mcp', claims, ['https://mcp.example/mcp/shopping.read']);
+  const response = await request('POST', '/mcp', claims, ['https://mcp.example/mcp/mcp.read']);
   expect(response.statusCode).toBe(403);
 });
 

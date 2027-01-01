@@ -6,16 +6,17 @@ import { handler } from '../src/index.js';
 const TOOLS = ['shopping_list_items', 'shopping_add_item', 'shopping_complete_items'];
 const RESOURCE = 'https://mcp.example/mcp';
 const ACCESS = RESOURCE + '/mcp.access';
-const READ = RESOURCE + '/shopping.read';
-const ADD = RESOURCE + '/shopping.add';
-const COMPLETE = RESOURCE + '/shopping.complete';
+const READ = RESOURCE + '/mcp.read';
+const WRITE = RESOURCE + '/mcp.write';
+const READ_TOOLS = [TOOLS[0], 'scheduler_list_schedules', 'scheduler_get_timeline'];
+const WRITE_TOOLS = [...TOOLS.slice(1), 'scheduler_create_spot', 'scheduler_create_silence'];
 const API_CALL = RESOURCE + '/api.call';
 const CLAIMS = {
   sub: 'user',
   client_id: 'app',
   token_use: 'access',
 };
-const SHOPPING = [ACCESS, READ, ADD, COMPLETE];
+const SHOPPING = [ACCESS, READ, WRITE];
 const GENERIC = [ACCESS, API_CALL];
 const ITEM = { id: 'a', text: '牛乳' };
 const API = 'https://shop.example/list/api/integrations/v1/items';
@@ -30,7 +31,11 @@ beforeEach(() => {
   vi.stubEnv('SHOPPING_BASE_URL', 'https://shop.example/list/');
   vi.stubEnv('SHOPPING_PARAMETER_NAME', '/apps/list');
 
+  vi.stubEnv('SCHEDULER_BASE_URL', 'https://schedule.example/');
+  vi.stubEnv('SCHEDULER_PARAMETER_NAME', '/apps/scheduler');
+
   settings = {
+    '/apps/scheduler': 'private-scheduler-key',
     '/apps/list': 'private-key',
     '/mock/http': {
       home: { baseUrl: 'https://home.example/app', routes: [{ method: 'GET', path: '/status' }] },
@@ -46,7 +51,7 @@ beforeEach(() => {
     return {
       Parameter: {
         Type: 'SecureString',
-        Value: name === '/apps/list' ? settings[name] : JSON.stringify(settings[name]),
+        Value: name === '/mock/http' ? JSON.stringify(settings[name]) : settings[name],
       },
     };
   });
@@ -92,13 +97,21 @@ function call(name: string, args: unknown, scopes = SHOPPING) {
 }
 
 it.each([
-  [READ, TOOLS[0]],
-  [ADD, TOOLS[1]],
-  [COMPLETE, TOOLS[2]],
-  [API_CALL, 'call_api'],
-])('スコープ %s で %s だけを公開する', async (scope, name) => {
+  [READ, READ_TOOLS],
+  [WRITE, WRITE_TOOLS],
+  [API_CALL, ['call_api']],
+])('スコープ %s に属するツールだけを公開する', async (scope, names) => {
   const reply = await rpc('tools/list', {}, [ACCESS, scope]);
-  expect(reply.result.tools.map((tool: { name: string }) => tool.name)).toEqual([name]);
+  expect(reply.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(
+    [...names].sort(),
+  );
+});
+
+it('書き込みスコープ単独では読み取りツールを実行できない', async () => {
+  for (const name of READ_TOOLS) {
+    expect((await call(name, {}, [ACCESS, WRITE])).error).toBeDefined();
+  }
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('読み取り権限で追加、購入確定、任意API呼び出しはできない', async () => {
@@ -234,7 +247,13 @@ it('監査ログには識別子、ツール名、結果、所要時間だけを�
 });
 
 it('共通権限だけではツールを使えず、別ドメインのスコープも無視する', async () => {
-  const scopes = [ACCESS, 'https://other.example/shopping.add', READ + '.extra'];
+  const scopes = [
+    ACCESS,
+    'https://other.example/mcp/mcp.write',
+    RESOURCE + '/scheduler.read',
+    RESOURCE + '/shopping.add',
+    READ + '.extra',
+  ];
   expect((await rpc('tools/list', {}, scopes)).result.tools).toEqual([]);
   expect((await call(TOOLS[1], { text: '牛乳' }, scopes)).error).toBeDefined();
   expect(fetchMock).not.toHaveBeenCalled();
@@ -345,7 +364,7 @@ it('許可したツールをそれぞれ1件ずつ公開する', async () => {
   const reply = await rpc('tools/list', {}, [...SHOPPING, API_CALL]);
   const names = reply.result.tools.map((tool: { name: string }) => tool.name);
 
-  expect(names.sort()).toEqual([...TOOLS, 'call_api'].sort());
+  expect(names.sort()).toEqual([...READ_TOOLS, ...WRITE_TOOLS, 'call_api'].sort());
 });
 
 it.each(['alice', 'bob'])(
@@ -354,7 +373,9 @@ it.each(['alice', 'bob'])(
     const claims = { ...CLAIMS, sub };
     const scopes = [ACCESS, READ];
     const list = await rpc('tools/list', {}, scopes, claims);
-    expect(list.result.tools).toMatchObject([{ name: 'shopping_list_items' }]);
+    expect(list.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(
+      [...READ_TOOLS].sort(),
+    );
 
     fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
     const reply = await rpc(

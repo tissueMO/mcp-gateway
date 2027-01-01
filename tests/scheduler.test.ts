@@ -6,7 +6,7 @@ const BASE_URL = 'https://scheduler.example/app/api/integrations/v1/';
 const START = '2027-01-04T10:00';
 const END = '2027-01-04T12:00';
 const TARGET = '照明';
-const SCOPE = ['scheduler.read', 'scheduler.spot', 'scheduler.silent'];
+const SCOPE = ['mcp.read', 'mcp.write'];
 const LIST = 'scheduler_list_schedules';
 const TIMELINE = 'scheduler_get_timeline';
 const SPOT = 'scheduler_create_spot';
@@ -47,18 +47,8 @@ async function call(name: string, args: unknown, scopes = SCOPE) {
   return rpc('tools/call', { name, arguments: args }, scopes);
 }
 
-it.each([
-  ['scheduler.read', [LIST, TIMELINE]],
-  ['scheduler.spot', [SPOT]],
-  ['scheduler.silent', [SILENT]],
-] as const)('専用スコープ %s の対応ツールだけを公開する', async (scope, names) => {
-  const reply = await rpc('tools/list', {}, [scope]);
-  expect(reply).toMatchObject({ result: { tools: names.map((name) => ({ name })) } });
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-it('読み取りや買い物権限のみでは予約・抑制を変更できない', async () => {
-  for (const scopes of [['scheduler.read'], ['shopping.read'], ['api.call'], []]) {
+it('読み取りや任意API権限のみでは予約・抑制を変更できない', async () => {
+  for (const scopes of [['mcp.read'], ['api.call'], []]) {
     expect(await call(SPOT, { target: TARGET, start: START }, scopes)).toHaveProperty('error');
     expect(await call(SILENT, { target: '*', start: START, end: END }, scopes)).toHaveProperty(
       'error',

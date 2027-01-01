@@ -12,13 +12,13 @@ import {
 
 const MODULES: Record<string, { scope: string; tool: ToolModule }> = {
   call_api: { scope: 'api.call', tool: callApi },
-  shopping_list_items: { scope: 'shopping.read', tool: shoppingListItems },
-  shopping_add_item: { scope: 'shopping.add', tool: shoppingAddItem },
-  shopping_complete_items: { scope: 'shopping.complete', tool: shoppingCompleteItems },
-  scheduler_list_schedules: { scope: 'scheduler.read', tool: schedulerListSchedules },
-  scheduler_get_timeline: { scope: 'scheduler.read', tool: schedulerGetTimeline },
-  scheduler_create_spot: { scope: 'scheduler.spot', tool: schedulerCreateSpot },
-  scheduler_create_silence: { scope: 'scheduler.silent', tool: schedulerCreateSilence },
+  shopping_list_items: { scope: 'mcp.read', tool: shoppingListItems },
+  shopping_add_item: { scope: 'mcp.write', tool: shoppingAddItem },
+  shopping_complete_items: { scope: 'mcp.write', tool: shoppingCompleteItems },
+  scheduler_list_schedules: { scope: 'mcp.read', tool: schedulerListSchedules },
+  scheduler_get_timeline: { scope: 'mcp.read', tool: schedulerGetTimeline },
+  scheduler_create_spot: { scope: 'mcp.write', tool: schedulerCreateSpot },
+  scheduler_create_silence: { scope: 'mcp.write', tool: schedulerCreateSilence },
 };
 
 /**

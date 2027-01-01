@@ -59,18 +59,10 @@ Resources:
           ScopeDescription: 'Access MCP Gateway'
         - ScopeName: 'api.call'
           ScopeDescription: 'Call permitted APIs'
-        - ScopeName: 'shopping.read'
-          ScopeDescription: 'List shopping items'
-        - ScopeName: 'shopping.add'
-          ScopeDescription: 'Add shopping items'
-        - ScopeName: 'shopping.complete'
-          ScopeDescription: 'Complete shopping items'
-        - ScopeName: 'scheduler.read'
-          ScopeDescription: 'Read schedules and timeline'
-        - ScopeName: 'scheduler.spot'
-          ScopeDescription: 'Reserve a one-time execution'
-        - ScopeName: 'scheduler.silent'
-          ScopeDescription: 'Suppress scheduled executions'
+        - ScopeName: 'mcp.read'
+          ScopeDescription: 'Read data through MCP tools'
+        - ScopeName: 'mcp.write'
+          ScopeDescription: 'Change data through MCP tools'
 
   CognitoUserPoolClientGemini:
     Type: AWS::Cognito::UserPoolClient
@@ -87,12 +79,8 @@ Resources:
         - profile
         - !Sub '${CognitoUserPoolResourceServer}/mcp.access'
         - !Sub '${CognitoUserPoolResourceServer}/api.call'
-        - !Sub '${CognitoUserPoolResourceServer}/shopping.read'
-        - !Sub '${CognitoUserPoolResourceServer}/shopping.add'
-        - !Sub '${CognitoUserPoolResourceServer}/shopping.complete'
-        - !Sub '${CognitoUserPoolResourceServer}/scheduler.read'
-        - !Sub '${CognitoUserPoolResourceServer}/scheduler.spot'
-        - !Sub '${CognitoUserPoolResourceServer}/scheduler.silent'
+        - !Sub '${CognitoUserPoolResourceServer}/mcp.read'
+        - !Sub '${CognitoUserPoolResourceServer}/mcp.write'
       CallbackURLs:
         - !Ref GeminiCallbackUrl
       SupportedIdentityProviders:
@@ -113,12 +101,8 @@ Resources:
         - profile
         - !Sub '${CognitoUserPoolResourceServer}/mcp.access'
         - !Sub '${CognitoUserPoolResourceServer}/api.call'
-        - !Sub '${CognitoUserPoolResourceServer}/shopping.read'
-        - !Sub '${CognitoUserPoolResourceServer}/shopping.add'
-        - !Sub '${CognitoUserPoolResourceServer}/shopping.complete'
-        - !Sub '${CognitoUserPoolResourceServer}/scheduler.read'
-        - !Sub '${CognitoUserPoolResourceServer}/scheduler.spot'
-        - !Sub '${CognitoUserPoolResourceServer}/scheduler.silent'
+        - !Sub '${CognitoUserPoolResourceServer}/mcp.read'
+        - !Sub '${CognitoUserPoolResourceServer}/mcp.write'
       CallbackURLs:
         - !Ref ChatGptCallbackUrl
       SupportedIdentityProviders:
