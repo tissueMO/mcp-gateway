@@ -15,9 +15,10 @@ flowchart LR
     ChatGPT --> API["API Gateway"]
     Gemini --> API
     API -->|"認証済みの POST /mcp"| Lambda
-    Lambda -->|"汎用接続先と買い物用トークンを取得"| SSM
+    Lambda -->|"接続先と専用トークンを取得"| SSM
     Lambda --> Proxy["外部の Proxy API"]
     Proxy --> Shopping["買い物リスト"]
+    Proxy --> Scheduler["我が家のスケジューラー"]
     Lambda --> Other["許可した API"]
 ```
 
@@ -37,6 +38,10 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 | 未購入商品の一覧取得 | `shopping_list_items` | `shopping.read` | [shopping.ts](src/tools/shopping.ts) |
 | 商品の追加 | `shopping_add_item` | `shopping.add` | [shopping.ts](src/tools/shopping.ts) |
 | 購入確定 | `shopping_complete_items` | `shopping.complete` | [shopping.ts](src/tools/shopping.ts) |
+| 設定の一覧取得 | `scheduler_list_schedules` | `scheduler.read` | [scheduler.ts](src/tools/scheduler.ts) |
+| 期間内の実行予定取得 | `scheduler_get_timeline` | `scheduler.read` | 同上 |
+| 臨時実行の予約 | `scheduler_create_spot` | `scheduler.spot` | 同上 |
+| 定期実行の抑制 | `scheduler_create_silence` | `scheduler.silent` | 同上 |
 
 [ツールの登録一覧](src/tools/index.ts) と [共通インターフェース](src/tools/tool.ts) は Lambda とローカルサーバーで共用します。
 
@@ -77,6 +82,17 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 書き込みは自動再送しません。
 追加結果が不明な場合は、再度追加する前に一覧を確認してください。
 
+### 我が家のスケジューラー
+
+設定一覧と将来の実行予定を確認できます。
+臨時実行の予約と定期実行の抑制は別の権限で許可します。
+Webhook の URL や設定全体の置き換えは公開しません。
+日時は JST、`YYYY-MM-DDTHH:mm` 形式です。
+実行予定は現在以降、31日以内の期間で取得できます。
+抑制は定期実行だけに適用され、臨時予約は実行されます。
+連携APIのエラー形式は買い物リストと共通です。更新競合は409（`CONFLICT`）として扱います。
+予約・抑制の登録結果が不明な場合は、再登録する前に一覧を確認してください。
+
 ## 配備の準備
 
 Docker Compose と、配備に使う AWS 認証情報を用意します。
@@ -96,11 +112,13 @@ Docker Compose と、配備に使う AWS 認証情報を用意します。
 | `TARGETS_PARAMETER_NAME` | 任意API呼び出しの接続先を保存する SSM パラメーター名 |
 | `SHOPPING_BASE_URL` | 買い物用プロキシーの HTTPS ベース URL（CloudFormation の `ShoppingBaseUrl`） |
 | `SHOPPING_PARAMETER_NAME` | 買い物リストの専用トークンを保存する SSM パラメーター名 |
+| `SCHEDULER_BASE_URL` | スケジューラー用プロキシーの HTTPS ベース URL |
+| `SCHEDULER_PARAMETER_NAME` | スケジューラーの専用トークンを保存する SSM パラメーター名 |
 | `SAM_S3_BUCKET` | 配備用に作成した S3 バケットの名前 |
 
 ### SSM に登録する値
 
-AWS Systems Manager（SSM）パラメーターストアに次の2件を用意し、`/` で始まる名前をそれぞれの環境変数に指定します。
+AWS Systems Manager（SSM）パラメーターストアに次の3件を用意し、`/` で始まる名前をそれぞれの環境変数に指定します。
 
 秘密情報を含む値には SecureString を使ってください。
 独自の KMS キーを使う場合は Lambda 実行ロールに復号権限も必要です。
@@ -110,7 +128,7 @@ AWS Systems Manager（SSM）パラメーターストアに次の2件を用意し
 `call_api` を許可すると、ここに登録した全ルートを使えます。
 AI エージェントはクエリーと本文を指定でき、呼び出しに成功すると応答本文を受け取ります。
 
-削除や支払い、任意の処理を代行する API、秘密情報を返す API、買い物専用の接続先や認証情報は登録しないでください。
+削除や支払い、任意の処理を代行する API、秘密情報を返す API、買い物やスケジューラー専用の接続先と認証情報は登録しないでください。
 
 ```json
 {
@@ -145,6 +163,13 @@ MCP Gateway の配備ではプロキシーを作成・更新しません。
 プロキシーは HTTP メソッド、パス、認証ヘッダー、本文を買い物アプリに転送します。
 専用トークンは買い物アプリが検証します。
 
+### スケジューラー用プロキシー
+
+買い物用と同様に、手動管理の HTTPS プロキシーを用意します。
+スケジューラーの連携 API の一覧・実行予定取得（GET）と予約・抑制（POST）の4ルートだけを転送してください。
+SSM にはスケジューラー側の `NUXT_INTEGRATION_API_TOKEN` と同じ値を SecureString として登録します。
+トークンは買い物用と分け、認証ヘッダーをスケジューラーに転送します。
+
 ## ビルドと配備
 
 ### ローカルでの検証
@@ -176,7 +201,7 @@ TypeScript の書式は `docker compose run --rm app npm run format` で整え�
 docker compose run --rm app npm run deploy
 ```
 
-SAM は両アプリクライアントで表の4操作を要求できるように設定します。
+SAM は両アプリクライアントで表の操作を要求できるように設定します。
 要求できる操作をクライアント別に絞るには、該当する `AllowedOAuthScopes` から不要な操作を外してください。
 
 ## AI エージェントの接続
@@ -206,10 +231,10 @@ https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/shopping.read
 Gemini のリダイレクト URI が `GEMINI_CALLBACK_URL` の値と一致することを確認してください。
 Gemini に設定するのは、SAM が出力した `GeminiClientId` と、対応する Cognito アプリクライアントのシークレットです。
 
-全ツールを要求する例です。
+買い物とスケジューラーを含む全ツールを要求する例です。
 
 ```text
-https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/api.call https://<DOMAIN_NAME>/mcp/shopping.read https://<DOMAIN_NAME>/mcp/shopping.add https://<DOMAIN_NAME>/mcp/shopping.complete
+https://<DOMAIN_NAME>/mcp/mcp.access https://<DOMAIN_NAME>/mcp/api.call https://<DOMAIN_NAME>/mcp/shopping.read https://<DOMAIN_NAME>/mcp/shopping.add https://<DOMAIN_NAME>/mcp/shopping.complete https://<DOMAIN_NAME>/mcp/scheduler.read https://<DOMAIN_NAME>/mcp/scheduler.spot https://<DOMAIN_NAME>/mcp/scheduler.silent
 ```
 
 ## 動作確認

@@ -3,12 +3,22 @@ import type { Identity } from '../settings.js';
 
 import { callApi } from './call-api.js';
 import { shoppingListItems, shoppingAddItem, shoppingCompleteItems } from './shopping.js';
+import {
+  schedulerListSchedules,
+  schedulerGetTimeline,
+  schedulerCreateSpot,
+  schedulerCreateSilence,
+} from './scheduler.js';
 
 const MODULES: Record<string, { scope: string; tool: ToolModule }> = {
   call_api: { scope: 'api.call', tool: callApi },
   shopping_list_items: { scope: 'shopping.read', tool: shoppingListItems },
   shopping_add_item: { scope: 'shopping.add', tool: shoppingAddItem },
   shopping_complete_items: { scope: 'shopping.complete', tool: shoppingCompleteItems },
+  scheduler_list_schedules: { scope: 'scheduler.read', tool: schedulerListSchedules },
+  scheduler_get_timeline: { scope: 'scheduler.read', tool: schedulerGetTimeline },
+  scheduler_create_spot: { scope: 'scheduler.spot', tool: schedulerCreateSpot },
+  scheduler_create_silence: { scope: 'scheduler.silent', tool: schedulerCreateSilence },
 };
 
 /**
@@ -16,7 +26,7 @@ const MODULES: Record<string, { scope: string; tool: ToolModule }> = {
  */
 export function supportedScopes(resource: string) {
   const operations = Object.values(MODULES).map(({ scope }) => resource + '/' + scope);
-  return [resource + '/mcp.access', ...operations];
+  return [resource + '/mcp.access', ...new Set(operations)];
 }
 
 /**

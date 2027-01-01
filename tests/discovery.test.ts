@@ -108,7 +108,15 @@ describe('DiscoveryHandler', () => {
     (endpoint) => {
       const response = handleDiscoveryRequest('/.well-known/' + endpoint, env);
       const scopes = JSON.parse(response.body).scopes_supported;
-      for (const scope of ['api.call', 'shopping.read', 'shopping.add', 'shopping.complete']) {
+      for (const scope of [
+        'api.call',
+        'shopping.read',
+        'shopping.add',
+        'shopping.complete',
+        'scheduler.read',
+        'scheduler.spot',
+        'scheduler.silent',
+      ]) {
         expect(scopes).toContain('https://' + env.CUSTOM_DOMAIN + '/mcp/' + scope);
       }
     },
@@ -121,7 +129,7 @@ describe('DiscoveryHandler', () => {
     const custom = metadata.scopes_supported.filter((scope: string) =>
       scope.startsWith('https://'),
     );
-    expect(custom).toHaveLength(5);
+    expect(custom).toHaveLength(8);
     for (const scope of custom) {
       expect(scope.slice(0, scope.lastIndexOf('/'))).toBe(metadata.resource);
     }
