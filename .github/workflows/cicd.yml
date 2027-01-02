@@ -1,0 +1,113 @@
+name: Build and deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-gateway-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up SAM CLI
+        uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build bundles
+        run: npm run build && npm run build:local
+
+      - name: Validate SAM template
+        run: sam validate --lint -t template.yaml
+
+      - name: Build SAM application
+        run: sam build -t template.yaml
+
+  deploy:
+    name: Deploy
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up SAM CLI
+        uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Lambda bundle
+        run: npm run build
+
+      - name: Build SAM application
+        run: sam build -t template.yaml
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy SAM stack
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          SAM_S3_BUCKET: ${{ vars.SAM_S3_BUCKET }}
+          COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
+          COGNITO_DOMAIN: ${{ vars.COGNITO_DOMAIN }}
+          GEMINI_CALLBACK_URL: ${{ vars.GEMINI_CALLBACK_URL }}
+          CHATGPT_CALLBACK_URL: ${{ vars.CHATGPT_CALLBACK_URL }}
+          TARGETS_PARAMETER_NAME: ${{ vars.TARGETS_PARAMETER_NAME }}
+          SHOPPING_BASE_URL: ${{ vars.SHOPPING_BASE_URL }}
+          SHOPPING_PARAMETER_NAME: ${{ vars.SHOPPING_PARAMETER_NAME }}
+          SCHEDULER_BASE_URL: ${{ vars.SCHEDULER_BASE_URL }}
+          SCHEDULER_PARAMETER_NAME: ${{ vars.SCHEDULER_PARAMETER_NAME }}
+          DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
+          HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
+          CERTIFICATE_ARN: ${{ vars.CERTIFICATE_ARN }}
+        run: node scripts/deploy.mjs

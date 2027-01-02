@@ -198,9 +198,10 @@ TypeScript の書式は `docker compose run --rm app npm run format` で整え�
 
 ### AWS への配備
 
-プロキシー経由の一覧取得で、トークンなしなら 401、正しいトークンなら 200 が返ることを確認します。
-次のコマンドで MCP Gateway を配備します。
-配備先と設定値を確認してから実行してください。
+GitHub Actions（[.github/workflows/cicd.yml](.github/workflows/cicd.yml)）がプルリクエスト時に検証を、`main` へのプッシュ時および手動実行時に検証と SAM 配備を実行します。
+GitHub リポジトリーのシークレットに AWS 配備用 OIDC ロールの `AWS_ROLE_ARN` を、変数（`vars`）に「配備の準備」の表にある各環境変数を登録してください。
+
+ローカルから手動で配備する場合は、プロキシー経由の一覧取得でトークンなしなら 401、正しいトークンなら 200 が返ることを確認したうえで次のコマンドを実行します。
 
 ```bash
 docker compose run --rm app npm run deploy
