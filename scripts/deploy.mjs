@@ -23,6 +23,7 @@ execFileSync(
   'sam',
   [
     'deploy',
+    '--no-fail-on-empty-changeset',
     '--region',
     process.env.AWS_REGION,
     '--s3-bucket',
