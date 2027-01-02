@@ -161,7 +161,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
-      Handler: index.handler
+      Handler: src/index.handler
       Environment:
         Variables:
           COGNITO_USER_POOL_ID: !Ref UserPoolId
@@ -272,6 +272,9 @@ Resources:
         Sourcemap: false
         EntryPoints:
           - src/index.ts
+          - assets/icon.png
+        Loader:
+          - .png=copy
         Format: esm
         OutExtension:
           - .js=.mjs

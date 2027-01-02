@@ -129,7 +129,7 @@ async function request(
   body?: object,
   query?: Record<string, string>,
 ) {
-  const url = new URL(config.baseUrl.replace(/\/$/, '') + '/api/integrations/v1/' + path);
+  const url = new URL(config.baseUrl.replace(/\/$/, '') + '/api/integrations/' + path);
   for (const [key, value] of Object.entries(query ?? {})) {
     url.searchParams.set(key, value);
   }

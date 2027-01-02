@@ -2,10 +2,10 @@
   "name": "mcp-gateway",
   "version": "1.0.0",
   "description": "MCP Gateway for AI agents on AWS",
-  "main": "dist/index.mjs",
+  "main": "dist/src/index.mjs",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
+    "build": "esbuild src/index.ts assets/icon.png --bundle --loader:.png=copy --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
     "build:local": "esbuild src/local-server.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/local-server.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
     "inspect": "npx @modelcontextprotocol/inspector node dist/local-server.mjs",
     "dev:local": "tsx src/local-server.ts",

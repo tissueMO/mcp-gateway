@@ -83,7 +83,7 @@ async function request(
 ) {
   // 操作ごとの送信先
   const { baseUrl, token } = config;
-  const itemsUrl = baseUrl.replace(/\/$/, '') + '/api/integrations/v1/items';
+  const itemsUrl = baseUrl.replace(/\/$/, '') + '/api/integrations/items';
   const url = operation === 'complete' ? itemsUrl + '/complete' : itemsUrl;
 
   // 専用トークンによる認証と応答の検証

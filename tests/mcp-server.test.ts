@@ -19,7 +19,7 @@ const CLAIMS = {
 const SHOPPING = [ACCESS, READ, WRITE];
 const GENERIC = [ACCESS, API_CALL];
 const ITEM = { id: 'a', text: '牛乳' };
-const API = 'https://shop.example/list/api/integrations/v1/items';
+const API = 'https://shop.example/list/api/integrations/items';
 const fetchMock = vi.fn<typeof fetch>();
 let settings: Record<string, unknown>;
 

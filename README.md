@@ -74,9 +74,9 @@ API Gateway が Cognito のアクセストークンと共通スコープ `mcp.ac
 
 | ツール | 入力例 | API | 応答例 |
 | --- | --- | --- | --- |
-| `shopping_list_items` | `{}` | GET `/api/integrations/v1/items` | `{"items":[{"id":"a","text":"牛乳","checked":true}]}` |
-| `shopping_add_item` | `{"text":"牛乳"}` | POST `/api/integrations/v1/items` | `{"item":{"id":"a","text":"牛乳"}}` |
-| `shopping_complete_items` | `{"ids":["a"]}` | POST `/api/integrations/v1/items/complete` | `{"updatedCount":1}` |
+| `shopping_list_items` | `{}` | GET `/api/integrations/items` | `{"items":[{"id":"a","text":"牛乳","checked":true}]}` |
+| `shopping_add_item` | `{"text":"牛乳"}` | POST `/api/integrations/items` | `{"item":{"id":"a","text":"牛乳"}}` |
+| `shopping_complete_items` | `{"ids":["a"]}` | POST `/api/integrations/items/complete` | `{"updatedCount":1}` |
 
 `checked` は商品の仮チェック状態です。
 `true` でも購入は未確定なので、商品は未購入一覧に残ります。

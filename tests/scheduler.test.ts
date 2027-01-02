@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { handleMcpRequest } from '../src/mcp-server.js';
 
-const BASE_URL = 'https://scheduler.example/app/api/integrations/v1/';
+const BASE_URL = 'https://scheduler.example/app/api/integrations/';
 const START = '2027-01-04T10:00';
 const END = '2027-01-04T12:00';
 const TARGET = '照明';

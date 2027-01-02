@@ -1,10 +1,12 @@
+import { readFile } from 'node:fs/promises';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { z } from 'zod/v4';
 import { handleDiscoveryRequest } from './discovery-handler.js';
 import { CORS_HEADERS, json } from './http.js';
 import { mcpResource } from './settings.js';
-import { ICON_PNG_BASE64 } from './icon-data.js';
 import { handleMcpRequest, PROTOCOL_VERSION, SERVER } from './mcp-server.js';
+
+const ICON_PATH = new URL('../assets/icon.png', import.meta.url);
 
 const ACCESS_TOKEN = z.object({
   token_use: z.literal('access'),
@@ -38,7 +40,7 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer) {
 /**
  * 稼働状況、アイコン、認証情報の取得先を公開します。
  */
-function publicResource(path: string) {
+async function publicResource(path: string) {
   if (path === '/') {
     return json({
       status: 'ok',
@@ -58,7 +60,7 @@ function publicResource(path: string) {
         'cache-control': 'public, max-age=86400',
       },
       isBase64Encoded: true,
-      body: ICON_PNG_BASE64,
+      body: await readFile(ICON_PATH, 'base64'),
     };
   }
 

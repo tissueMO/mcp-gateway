@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { handler } from '../src/index.js';
+
+const EXPECTED_ICON_BASE64 = readFileSync(new URL('../assets/icon.png', import.meta.url), 'base64');
 
 beforeEach(() => {
   vi.stubEnv('CHATGPT_CLIENT_ID', 'client');
@@ -39,7 +42,7 @@ it.each(['/icon.png', '/favicon.ico'])('%s でPNG画像を返す', async (path) 
     statusCode: 200,
     headers: { 'content-type': 'image/png' },
     isBase64Encoded: true,
-    body: expect.any(String),
+    body: EXPECTED_ICON_BASE64,
   });
 });
 
